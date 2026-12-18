@@ -51,3 +51,23 @@ Deferred from the CEO review of Warm Link v1 (2026-12-18). None of these block t
 - **Effort:** human S / CC S
 - **Priority:** P2
 - **Depends on:** Agent-1 commit (plan §2.1a step 8).
+
+## FAIR-1 — Flag shelter urgency raises
+- **What:** When a shelter corrects the AI's urgency read-back (FR-5.2a) upward, store both values and show the line flagged in the admin run view (FR-6.3), with a reset button.
+- **Why:** Today a shelter can set every line to urgency 5, and urgency carries weight 3 in the priority formula, so the "fair" allocation can be gamed by whoever edits the most.
+- **Pros:** Shelters keep their voice, and gaming becomes visible and auditable.
+- **Cons:** Admin has to review flags; one more field per line.
+- **Context:** Deferred from the CEO review of 2026-12-19 (D7), to after the hackathon. Store `aiUrgency` next to `urgency` on each request line; the flag is `urgency > aiUrgency`.
+- **Effort:** human S / CC S
+- **Priority:** P2
+- **Depends on:** the request reader (FR-5.2a) and the admin run view (FR-6.3).
+
+## OBS-1 — CloudWatch alarms
+- **What:** CDK CloudWatch alarms on dead-letter queue depth > 0, Lambda errors, and Bedrock throttles, routed to Admin flags.
+- **Why:** Today a message stuck in a DLQ or a failed push is found only by accident.
+- **Pros:** Nothing fails silently in production.
+- **Cons:** About 1 to 2 hours of setup, plus alarm noise tuning.
+- **Context:** Deferred from the CEO review of 2026-12-19 (D12), to after the hackathon. The Bedrock fallbacks (urgency 3, mid-range weight), the Open-Meteo failure flag and structured logs with runId/orderId are already in v1.
+- **Effort:** human M / CC S
+- **Priority:** P2
+- **Depends on:** the CDK app and the Admin flags (FR-6.5).

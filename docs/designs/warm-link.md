@@ -69,7 +69,7 @@ Rejected options:
 - **Trigger:** modelled on IMD's cold-wave rule. The forecast minimum is ≤ 4 °C, or ≤ 10 °C and at least 4.5 °C below the district's past-7-day average minimum. Using a 7-day average in place of IMD's climatological normal is a deliberate v1 simplification. In a long cold wave, only the ≤ 4 °C arm keeps firing.
 - **Effect:** every open Blankets and Sweaters line at the district's shelters, including lines opened during the snap, gets urgency +2 (capped at 5) while the snap is active. The boost is added when Agent-1 reads the lines, never written onto them, so it disappears on its own when the snap ends.
 - **End:** at the first 3-hourly check where neither trigger condition holds, or after 48 h at most (configurable).
-- **Extra run:** only outside quiet hours (from 6 AM), and only when at least 4 h remain (configurable) before both the next scheduled run (5 AM or 5 PM) and 10 PM. With the defaults, that's 6 AM to 1 PM and 5 PM to 6 PM. 4 h covers 2 h of rounds and leaves about 1.5 h for a Round-4 volunteer to reach the warehouse before the 4:30 deadline. Outside those windows, the next scheduled run uses the boost.
+- **Extra run:** only outside quiet hours (from 6 AM), and only when at least 4 h remain (configurable) before both the next scheduled run (5 AM or 5 PM) and 10 PM. With the defaults, that's 6 AM to 1 PM. (The rule also allows 5 PM to 6 PM, but the 3-hourly checks never land there, so the 5 PM run picks up an evening snap.) 4 h covers 2 h of rounds and leaves about 1.5 h for a Round-4 volunteer to reach the warehouse before the 4:30 deadline. Outside those windows, the next scheduled run uses the boost.
 - **Re-arm:** a snap ended by the 48 h cap can't start again until a check where neither condition holds. That way the cap really ends the boost and doesn't just restart it.
 - **Limit:** at most one cold-snap run per district every 12 h, keyed on the district.
 - **Demo:** uses the admin "simulate cold snap" trigger.
@@ -121,133 +121,177 @@ By 2026-12-20, put 3 warehouses, 6 shelters and 25 volunteers for one real city 
 <!-- gstack:office-hours:concerns:start -->
 ## Reviewer Concerns
 
-Disposition: CONCERNS_RECORDED
-
-Stop: MAX_ITERATIONS
-
-### R3-1 — feasibility (blocking)
-
-**Problem**
-
-> The 3 h lead time does not support this claim for late-round acceptors. Latest daytime start = 5 PM - 3 h = 2:00 PM. The pickup deadline is 4:30 PM, so 2.5 h remain. Rounds 1-4 at 30 min each (FR-3.3, FR-8.3) take 2 h: Round 4 pings go out at 3:30 PM and close at 4:00 PM. A Round-4 volunteer (10-15 km away) who accepts at 4:00 PM has at most 30 min, minus the Agent-1 runtime, to reach the warehouse and finish Goods given. A run held by the run lock and retried 10 min later (IMPLEMENTATION-PLAN line 54) starts at 2:10 PM and leaves at most 20 min. The doc does not say whether a retried run checks the window again. At 4:30 PM the sweeper cancels these orders, and FR-3.8 shows them to Admin as no-shows, which is the R2-2 outcome on a smaller scale.
-
-**Remedy**
-
-> Do one of these. Raise the default lead time so that the lead minus 30 min minus 2 h of rounds leaves a realistic pickup window (for example 4 h, which gives 1.5 h). Or give each order a deadline of the later of (next run - 30 min) and (accept time + a minimum window), and have the sweeper use that per-order deadline. In either case, state that a lock-retried run checks the window again before it starts, and that a sweeper cancellation does not count as a volunteer no-show when the volunteer had less than the minimum window.
-
-### R3-2 — consistency (blocking)
-
-**Problem**
-
-> The extra-run window opens at 5 AM, and REQUIREMENTS FR-7.6 says Agent-2 pings follow 'straight away'. But FR-8.6 sets quiet hours from 10 PM to 6 AM, with no pings. A cold-snap run between 5 AM and 6 AM would send pings during quiet hours, or its pings would be held and the timing the window is meant to guarantee would break. The scheduled path avoids this because Agent-2 runs at 08:00 (IMPLEMENTATION-PLAN line 40). The rule only checks the start of quiet hours (10 PM), never their end.
-
-**Remedy**
-
-> Start the morning window when quiet hours end (6 AM to 2 PM with the defaults), or state that pings from an extra run started before 6 AM wait until 6 AM and count the lead time from 6 AM.
-
-### R3-3 — clarity (blocking)
-
-**Problem**
-
-> Nothing says what happens at the 3-hourly check after a snap is ended by the 48 h cap while the trigger condition still holds. That check could start a new snap at once, which makes the cap only a reset with a possible extra run (subject to the 12 h cooldown). Or the district could stay off until a check where neither condition holds. The choice decides whether Blankets and Sweaters keep the +2 boost through a cold wave longer than 48 h. REQUIREMENTS FR-7.6 and the cold-snap watcher row in IMPLEMENTATION-PLAN leave the same gap.
-
-**Remedy**
-
-> State the re-arm rule. For example: after the 48 h cap, the district cannot start a new snap until a check where neither condition holds. Or: a new snap may start at the next check, subject to the 12 h run cooldown.
-
-### R3-4 — feasibility (minor)
-
-**Problem**
-
-> Persisting R2-4: the trigger is still called 'the IMD-style rule' but uses a past-7-day rolling average. In a cold wave lasting several days, the baseline falls with the temperature and the relative arm stops firing.
-
-**Remedy**
-
-> Use a per-district normal for the date (or a 30-day baseline that excludes snap days), or state that the 7-day average is a deliberate v1 simplification.
-
-### R3-5 — clarity (minor)
-
-**Problem**
-
-> Persisting R2-5: the design's pickup-deadline line still does not say that 5 PM orders are in practice picked up in the evening, since warehouse opening hours are v2. REQUIREMENTS FR-3.8 does say it.
-
-**Remedy**
-
-> Add one clause: 5 PM orders must be picked up in the evening unless the warehouse is open overnight (opening hours are v2).
-
-### R3-6 — feasibility (minor)
-
-**Problem**
-
-> Persisting R2-6: rank takes counted pieces off a specific warehouse's stock, but the AI may pick a different warehouse. That can take stock that was counted for another shelter, which leads to pick-validator retries or short picks nobody planned.
-
-**Remedy**
-
-> Pass rank's per-warehouse attribution to the agent as the default, along with the stock left after the other lines' defaults. Or process lines in rank order against a running stock.
-
-### R3-7 — clarity (minor)
-
-**Problem**
-
-> Persisting R2-7 (R1-10): The Assignment still uses a paper answer as the fixture for Agent-1's picks, but AI warehouse picks are not deterministic.
-
-**Remedy**
-
-> Make the fixture check the deterministic parts (rank output, island split, FR-7.3b invariants, box weights and box caps) and treat the AI picks as a comparison, not pass/fail.
-
-### R3-8 — clarity (minor)
-
-**Problem**
-
-> Persisting R2-8 (R1-11): the Cross-Model Perspective 'Key quote' ("that output should be very accuarte") is still presented as the reviewer's words, but the user said it.
-
-**Remedy**
-
-> Move the quote to the Problem Statement or label it as the user's.
-
-### R3-9 — scope (minor)
-
-**Problem**
-
-> Persisting R2-9 (R1-14): there is still no submission date and no point after which the demo loop is frozen, even though nothing is cut from v1.
-
-**Remedy**
-
-> Add the submission date, and mark a Next Steps item (for example, after step 4) after which the demo loop is frozen and only additive work continues.
-
-### Prior finding evidence
-
-**R2-4 → R3-4 (persisting)**
-
-> The Trigger bullet is unchanged: 'the IMD-style rule' with a past-7-day average minimum.
-
-**R2-5 → R3-5 (persisting)**
-
-> The 'Pickup deadline' bullet under Other decisions is unchanged and has no evening-pickup clause.
-
-**R2-6 → R3-6 (persisting)**
-
-> The Approach C rank and pick bullets are unchanged, with no attribution passed to the agent and no running stock.
-
-**R2-7 → R3-7 (persisting)**
-
-> The Assignment still says the paper answer is 'the test fixture you'll check Agent-1's picks against'.
-
-**R2-8 → R3-8 (persisting)**
-
-> The Cross-Model Perspective 'Key quote' line is unchanged.
-
-**R2-9 → R3-9 (persisting)**
-
-> The Constraints and Next Steps still have no submission date and no demo-freeze step.
-
-### Unresolved at the cap
-
-1. R3-1 — feasibility (blocking): The 3 h lead time does not support this claim for late-round acceptors. Latest daytime start = 5 PM - 3 h = 2:00 PM. The pickup deadline is 4:30 PM, so 2.5 h remain. Rounds 1-4 at 30 min each (FR-3.3, FR-8.3) take 2 h: Round 4 pings go out at 3:30 PM and close at 4:00 PM. A Round-4 volunteer (10-15 km away) who accepts at 4:00 PM has at most 30 min, minus the Agent-1 runtime, to reach the warehouse and finish Goods given. A run held by the run lock and retried 10 min later (IMPLEMENTATION-PLAN line 54) starts at 2:10 PM and leaves at most 20 min. The doc does not say whether a retried run checks the window again. At 4:30 PM the sweeper cancels these orders, and FR-3.8 shows them to Admin as no-shows, which is the R2-2 outcome on a smaller scale.
-2. R3-2 — consistency (blocking): The extra-run window opens at 5 AM, and REQUIREMENTS FR-7.6 says Agent-2 pings follow 'straight away'. But FR-8.6 sets quiet hours from 10 PM to 6 AM, with no pings. A cold-snap run between 5 AM and 6 AM would send pings during quiet hours, or its pings would be held and the timing the window is meant to guarantee would break. The scheduled path avoids this because Agent-2 runs at 08:00 (IMPLEMENTATION-PLAN line 40). The rule only checks the start of quiet hours (10 PM), never their end.
-3. R3-3 — clarity (blocking): Nothing says what happens at the 3-hourly check after a snap is ended by the 48 h cap while the trigger condition still holds. That check could start a new snap at once, which makes the cap only a reset with a possible extra run (subject to the 12 h cooldown). Or the district could stay off until a check where neither condition holds. The choice decides whether Blankets and Sweaters keep the +2 boost through a cold wave longer than 48 h. REQUIREMENTS FR-7.6 and the cold-snap watcher row in IMPLEMENTATION-PLAN leave the same gap.
-
-issues verified: 3 of 3
-
-Verification is deterministic: a fix counts when its `applied_text` is in the current design and absent from the round-3 snapshot. It confirms applied edits, never a review verdict; no reviewer was launched past the cap.
+Resolved. The office-hours spec review stopped at its cap with R3-1 to R3-3 open, but its own check confirmed all three fixes are in the body above ("issues verified: 3 of 3"), and R3-4 to R3-9 were fixed in the same pass. Cleared in the CEO review of 2026-12-19.
 <!-- gstack:office-hours:concerns:end -->
+
+## CEO Review (2026-12-19): HOLD SCOPE
+
+Reviewed with `/plan-ceo-review` against this doc, `docs/internal/REQUIREMENTS.md` and `docs/internal/IMPLEMENTATION-PLAN.md` at f3bf67c. Mode HOLD SCOPE (D1): nothing added, nothing cut. Approved fixes are already applied to REQUIREMENTS and IMPLEMENTATION-PLAN.
+
+### Decisions
+
+| ID | Finding | Decision |
+|---|---|---|
+| ARCH-1 | Four triggers drive matching (round1 queue, per-order timers, stuck sweep, 06:00 re-send) | Declined (D2): keep as planned |
+| DATA-1 | Admin cancel after Goods given returned goods that are with the volunteer to Available | Approved (D3): Unresolved until "Goods returned", else Lost |
+| SEC-1 | Phone login needed a public phone → email lookup | Approved (D4): server-side `POST /login`, never returns email |
+| SEC-2 | Root admin email hardcoded in a public repo; admin is password-only | Declined (D5): kept, with this note. The email is public in git history and the account has no MFA. |
+| RACE-1 | Deadline sweeper expired orders mid-handover | Approved (D6): skip at_warehouse / wh_volunteer_reached, expire 30 min later |
+| FAIR-1 | Shelters can raise urgency freely in the read-back | Deferred (D7) to after the hackathon, in TODOS.md |
+| FLOW-1 | Manager swap had no mechanics | Approved (D8): atomic swap with weight re-check |
+| NOTIF-1 | Web users miss the 5 AM pack notice | Approved (D9): every role uses the Capacitor app |
+| TRIP-1 | Trip counter never given back on cancel | Approved (D10): cancel before Goods given gives it back |
+| TEST-1 | No test plan | Approved (D11): IMPLEMENTATION-PLAN §7 |
+| OBS-1 | Silent Bedrock, weather, DLQ and push failures | Partly approved (D12): fallbacks + flags + structured logs now; alarms deferred to TODOS.md |
+| UX-1 | Reached button dead-ends without GPS | Approved (D13): "I'm here", confirmed in person, GPS unverified |
+| OV-1 | Manual runs had no deadline; night testing hits quiet hours | Approved (D14): per-order deadline = later of run deadline and accept + 90 min |
+| OV-2 | A run saved nothing after 3 rejected AI picks | Approved (D15): fall back to rank's default picks |
+| OV-3 | Uniqueness rows written before email verification (squatting) | Approved (D16): claim on confirmation, UUID usernames |
+| OV-4 | Multi-line orders touch one item twice in a transaction | Approved (D17): merge updates per item |
+| OV-5 | AgentRuns keying broke retries and the instance count | Approved (D18): per-instance rows, idempotent done marker |
+| OV-6 | Agent-3 could skip or repeat rounds; cancels left no timer | Approved (D19): conditional advance, timer on re-entry, skip empty rounds |
+| OV-7 | RACE-1 re-check had no trigger | Applied under D6: sweeps at 04:50 and 16:50 |
+| OV-8 | Missing tables | Approved (D20): Notifications, TripCounters, AuditLog, Pings GSI, device tokens |
+| OV-9 | OTP readable by the volunteer | Approved (D21): hash + explicit field lists |
+| OV-10 | Inventory states contradicted each other | Approved (D22): one count per state, summing to total |
+| OV-11 | No time checkpoint | Approved (D23): hour-20 fallback to single-order demo |
+
+### NOT in scope
+- FAIR-1 (deferred, D7): flag urgency raises. In TODOS.md.
+- OBS-1 alarms (deferred, D12): CloudWatch alarms. In TODOS.md.
+- ARCH-1 (declined, D2): one 5-minute matching tick.
+- SEC-2 (declined, D5): SSM-held root email and admin MFA.
+
+### What already exists
+The repo is docs only; no code to reuse. Comparable systems: Food Rescue Hero and 302 Food Rescue (nearby pickup alerts to volunteers), LiquiDonate and Food Connect (item-to-organisation matching), and Stanford's 2026 Feeding America / VolunteerMatch work on efficiency versus equity in matching. None combines urgency-ranked allocation, volunteer-aware pairs and OTP-confirmed delivery.
+
+### Dream state delta
+```
+CURRENT                       THIS PLAN (after review)                12-MONTH IDEAL
+Ad-hoc phone/WhatsApp   --->  Urgency-ranked allocation on pairs  --> City-wide network: forecast-driven
+coordination, no              volunteers can serve, 4 rounds,          pre-positioning, volunteer retention,
+fairness record               OTP proof, cold-snap boost, stock        fairness audit (FAIR-1, E6), alarms,
+                              that always adds up                      multi-NGO onboarding
+```
+
+### Error & Rescue Registry (capability level)
+| Capability | Failure | Rescue | User sees |
+|---|---|---|---|
+| Request reader | Bedrock error, refusal, bad JSON | Urgency 3, Admin flag | Request still allocated |
+| Weight estimator | Bedrock error, unusable output | Category mid-range weight, Admin flag | Bundle still allocated |
+| Agent-1 picks | 3 rejections | Rank defaults, `ai_fallback`, Admin flag | Orders appear, reason "default pick" |
+| Agent-1 reasons | Bedrock error | Template reason | Template reason |
+| Agent-1 commit | Condition fails / crash | Skip → partial; resume from saved plan | Admin "partial" |
+| Agent-1 instance | SQS redelivery | Own `runId#instanceN` row, idempotent done | Nothing |
+| Agent-3 | Duplicate or missed timer | Conditional advance; stuck sweep | Nothing |
+| Cold-snap watcher | Open-Meteo down | Admin flag | No snap until it recovers |
+| Notifier | Push error | DLQ (alarms deferred) | Silent until alarms land |
+| Admin cancel after handover | Goods with volunteer | Unresolved → returned / lost | Stock stays true |
+| Reached check | No GPS | "I'm here", confirmed in person | Flow continues |
+
+### Failure Modes Registry
+```
+CODEPATH            | FAILURE MODE            | RESCUED? | TEST?   | USER SEES?        | LOGGED?
+--------------------|-------------------------|----------|---------|-------------------|--------
+notifier push       | FCM/SNS error           | DLQ      | N       | Silent            | Y        (alarms deferred, TODOS OBS-1)
+cold-snap watcher   | Open-Meteo down         | flag     | N       | Admin flag        | Y
+deadline sweeper    | mid-handover            | skip     | Y (§7)  | nothing           | Y
+accept              | two concurrent accepts  | cond.    | Y (§7)  | "taken" message   | Y
+commit              | same item twice         | merged   | Y (§7)  | nothing           | Y
+```
+The notifier row is the one silent path left. It isn't marked a CRITICAL GAP, because the DLQ keeps the message and the alarms are a recorded deferral.
+
+### Diagrams
+Architecture (§1 of the review):
+```
+ Cognito ─► API GW ─► API Lambdas (login, request-reader, weight-estimator, /location) ─► DynamoDB
+ Scheduler 05/17 ─► island-builder ─► SQS allocation ─► Agent-1 ×N (runId#instanceN) ─► Bedrock
+ Scheduler 3h ─► cold-snap watcher ─► Open-Meteo      last instance ─► SQS round1 ─► Agent-2 ─► SQS pings ─► notifier ─► SNS/FCM
+ per-round timer (orderId#round#attempt) ─► Agent-3 (conditional advance)
+ Scheduler 30m + 04:30/04:50/16:30/16:50 ─► deadline sweeper      Scheduler 30m ─► stuck-round sweep
+```
+Order state machine:
+```
+awaiting_volunteer(r1..r4) ─accept─► confirmed ─► trip_started ─► at_warehouse ─► wh_volunteer_reached ─► goods_given
+  │  │ no volunteer/quiet hours         │ cancel (same round, new timer)                │ admin cancel
+  │  └► unassigned                      ├─ deadline (skip at_warehouse/wh_reached +30m) ─► expired
+  └ admin cancel ─► cancelled            │                                                ▼
+goods_given ─► goods_received ─► at_shelter ─► shelter_volunteer_reached ─► awaiting_otp ─► completed
+     └ admin cancel ─► unresolved ─► returned (Goods returned) | lost (Mark lost)      └ 5 wrong ─► otp_flagged
+```
+Deployment: CDK app → separate demo stack, frozen at the demo freeze. Rollback: redeploy the previous CDK version; data in DynamoDB survives.
+
+### Stale diagram audit
+No diagrams existed in the three docs before this review.
+
+### Implementation Tasks
+- [ ] **T1 (P1, human: ~2h / CC: ~15min)**: auth: server-side `POST /login` and claim-on-confirm uniqueness. Surfaced by SEC-1, OV-3. Files: to be determined. Verify: §7 login/signup tests.
+- [ ] **T2 (P1, human: ~3h / CC: ~20min)**: Agent-1: per-item merged commit, per-instance AgentRuns rows, rank fallback. Surfaced by OV-2, OV-4, OV-5. Verify: §7 commit grouping, run bookkeeping, validator tests.
+- [ ] **T3 (P1, human: ~2h / CC: ~15min)**: deadline sweeper with per-order deadline and mid-handover skip. Surfaced by RACE-1, OV-1, OV-7. Verify: §7 sweeper tests.
+- [ ] **T4 (P1, human: ~2h / CC: ~15min)**: Agent-3 conditional advance, timer on re-entry, zero-ping skip. Surfaced by OV-6. Verify: §7 Agent-3 tests.
+- [ ] **T5 (P1, human: ~2h / CC: ~15min)**: inventory state counters, Unresolved/returned/lost, atomic swap. Surfaced by DATA-1, OV-10, FLOW-1. Verify: §7 swap and cancels tests.
+- [ ] **T6 (P2, human: ~1h / CC: ~10min)**: OTP hash and volunteer field lists; trip counter give-back. Surfaced by OV-9, TRIP-1. Verify: §7 OTP and trip tests.
+- [ ] **T7 (P2, human: ~1h / CC: ~10min)**: "I'm here" fallback on DF-3/DF-7. Surfaced by UX-1. Verify: manual run with location permission denied.
+- [ ] **T8 (P2, human: ~1h / CC: ~10min)**: Bedrock and weather fallbacks with Admin flags; structured logs. Surfaced by OBS-1. Verify: force a Bedrock error in a test, see the flag.
+- [ ] **T9 (P2, human: ~30min / CC: ~5min)**: tables Notifications, TripCounters, AuditLog, Pings GSI, device tokens; Capacitor install for all roles. Surfaced by OV-8, NOTIF-1. Verify: CDK synth.
+
+### Reality rows
+- REALITY: premise-table pass 4 premises checked against REQUIREMENTS §7 and plan §2.1a, unverified=0 docs/designs/warm-link.md:26
+- REALITY: already-done pass docs-only repo, no overlapping work on origin/main docs/internal/IMPLEMENTATION-PLAN.md:1
+- REALITY: surface-check finding `POST /login` needs `ADMIN_USER_PASSWORD_AUTH` on the app client (now stated) docs/internal/IMPLEMENTATION-PLAN.md:23
+- REALITY: binding-decisions pass "nothing is cut from v1" honoured by HOLD SCOPE docs/designs/warm-link.md:28
+- REALITY: numbers pass deadlines and windows re-derived (4 h lead, 90 min accept window, 04:50 re-check) [estimated] docs/internal/REQUIREMENTS.md:119
+- REALITY: deferred-asks pass no linked issue docs/designs/warm-link.md:1
+- REALITY: pr-count pass default one PR per wave (no ship-policy) docs/internal/IMPLEMENTATION-PLAN.md:1
+
+### Completion Summary
+```
+  +====================================================================+
+  |            MEGA PLAN REVIEW — COMPLETION SUMMARY                   |
+  +====================================================================+
+  | Mode selected        | HOLD SCOPE                                  |
+  | System Audit         | docs-only repo, public; no prior reviews    |
+  | Step 0               | HOLD SCOPE; no approach change              |
+  | Section 1  (Arch)    | 1 issue found (ARCH-1, declined)            |
+  | Section 2  (Errors)  | 11 error paths mapped, 3 GAPS (fixed/deferred) |
+  | Section 3  (Security)| 2 issues found, 1 High severity             |
+  | Section 4  (Data/UX) | 6 edge cases mapped, 0 unhandled            |
+  | Section 5  (Quality) | 1 issue found (shared eligibility function) |
+  | Section 6  (Tests)   | Diagram produced, 1 gap (now §7)            |
+  | Section 7  (Perf)    | 0 issues found                              |
+  | Section 8  (Observ)  | 1 gap found (partly deferred)               |
+  | Section 9  (Deploy)  | 1 risk flagged (demo stack freeze)          |
+  | Section 10 (Future)  | Reversibility: 4/5, debt items: 3           |
+  | Section 11 (Design)  | 1 issue (UX-1)                              |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (4 items)                           |
+  | What already exists  | written                                     |
+  | Dream state delta    | written                                     |
+  | Error/rescue registry| 11 rows, 0 CRITICAL GAPS                    |
+  | Failure modes        | 5 total, 0 CRITICAL GAPS                    |
+  | TODOS.md updates     | 2 items (FAIR-1, OBS-1 alarms)              |
+  | Scope proposals      | 0 proposed, 0 accepted (HOLD)               |
+  | CEO plan             | skipped by mode                             |
+  | Outside voice        | codex unavailable; native Claude fallback completed |
+  | Lake Score           | 19/22 recommendations chose complete option |
+  | Diagrams produced    | 4 (architecture, state machine, data flow race, deployment) |
+  | Stale diagrams found | 0                                           |
+  | Unresolved decisions | 0                                           |
+  | Reality rows         | 7/7 rows, 0 unverified                      |
+  +====================================================================+
+```
+
+## GSTACK REVIEW REPORT
+
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | mode: HOLD_SCOPE, 0 critical gaps |
+| Outside Review | codex (unavailable: custom provider needs a model), native Claude Plan subagent fallback | Independent 2nd opinion | 1 | unavailable (native fallback completed) | 12 native findings; 12 resolved; 0 unresolved; no completed external review |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 0 | — | — |
+| Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
+| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
+
+- **OUTSIDE COVERAGE:** codex, plan-review phase, unavailable (custom OpenAI provider with no plan-review model set; fix with `gstack-config set model_frontier_openai <model-id>`). Native Claude subagent fallback completed with 12 findings, counted as in-host findings, not outside coverage.
+- **VERDICT:** CEO CLEARED (2 items deferred to TODOS.md, 2 declined with notes); eng review required.
+
+NO UNRESOLVED DECISIONS

@@ -36,9 +36,9 @@ Items under "Open questions" need a decision before build.
 
 **FR-2.3** Admin accounts cannot be created from the public signup page. The root admin email, udbhavsai.k@gmail.com, is fixed in the code: when that email signs up and verifies its code, the account becomes Admin whatever role was picked. The root admin can never be deactivated or lose the Admin role. Other admins are added only by an existing Admin (FR-6.7).
 
-**FR-2.4** Login is by email or phone number, plus password. A phone number is first looked up to its account's email, because phones are not verified in v1.
+**FR-2.4** Login is by email or phone number, plus password. The server resolves a phone number to its account, because phones are not verified in v1. The email is never sent back to the app, and every failed login (unknown phone, unknown email, wrong password) gets the same error, so the login can't be used to find accounts.
 
-**FR-2.4a** Email is mandatory for every role. Signup sends a one-time code to the email, and the account can't be used until that code is entered. This is the v1 safety check on who signs up. Phone verification stays v2.
+**FR-2.4a** Email is mandatory for every role. Signup sends a one-time code to the email, and the account can't be used until that code is entered. This is the v1 safety check on who signs up. Phone verification stays v2. An email or phone number is claimed (made unique) only when the code is entered, so an unverified signup can't block the real owner. Unverified signups are deleted after 24 h.
 
 **FR-2.5** Phone number is mandatory for every role, since the call buttons depend on it.
 
@@ -79,7 +79,7 @@ Items under "Open questions" need a decision before build.
 - the warehouse→shelter distance is within the volunteer's max trip distance,
 - the order weight is within their carry capacity,
 - their Available toggle is on (FR-3.0),
-- they have trips left today: confirmed orders for today < trips per day. The count resets at midnight IST. **[proposed]** Each confirmed order counts as one trip, even if it is later grouped (FR-3.4b).
+- they have trips left today: confirmed orders for today < trips per day. The count resets at midnight IST. **[proposed]** Each confirmed order counts as one trip, even if it is later grouped (FR-3.4b). A cancel before **Goods given** (by the volunteer, the warehouse or Admin) gives the trip back to the day the order was confirmed. An order that misses its pickup deadline (FR-3.8) does not.
 
 **FR-3.2** A ping shows the warehouse area, the shelter area, both distances, the order weight, the piece count and the response deadline. It has **Accept** and **Dismiss** buttons.
 
@@ -104,11 +104,11 @@ Each screen below replaces the one before it. For a grouped trip (FR-3.4b), DF-3
 
 - **DF-1** The volunteer taps **Start trip** on an order or group. **Go to warehouse** shows the bundle list (Bundle ID × quantity), a **Call warehouse** button, and **Open in Maps**, which opens the default maps app with directions to the warehouse.
 - **DF-2** Live location is sent to the backend through AWS Location Service device tracking from Start trip until the delivery ends (FR-9.2).
-- **DF-3** When the volunteer's tracked position is within 100 m of the warehouse, the **Reached warehouse** button appears. Before that it is hidden.
+- **DF-3** When the volunteer's tracked position is within 100 m of the warehouse, the **Reached warehouse** button appears. Before that it is hidden, and an **I'm here** button is shown instead, for when GPS can't place them (permission denied, tracker stopped, poor signal indoors). Tapping it lets the warehouse confirm with **Volunteer reached**; the step is marked "GPS unverified" and logged (FR-9.3).
 - **DF-4** After the volunteer taps it, the screen shows "Waiting for warehouse". The warehouse manager taps **Volunteer reached**, hands over the goods, and taps **Goods given**.
 - **DF-5** The volunteer checks the goods against the bundle list and taps **Goods received**.
 - **DF-6** **Go to shelter**: shows **Call shelter** and **Open in Maps** for the shelter.
-- **DF-7** When the tracked position is within 100 m of the shelter, the **Reached shelter** button appears.
+- **DF-7** When the tracked position is within 100 m of the shelter, the **Reached shelter** button appears. As in DF-3, **I'm here** lets the shelter confirm when GPS can't place the volunteer, marked "GPS unverified".
 - **DF-8** After the volunteer taps it, the screen shows "Waiting for shelter". The shelter taps **Volunteer reached**.
 - **DF-9** The **Goods delivered** button appears. The volunteer taps it.
 - **DF-10** The screen asks for a 6-digit OTP. The shelter reads the OTP shown on its own device aloud, and the volunteer types it in.
@@ -116,11 +116,11 @@ Each screen below replaces the one before it. For a grouped trip (FR-3.4b), DF-3
 
 **FR-3.7** **[proposed]** The volunteer can cancel before the warehouse taps **Goods given**, with a reason. The order then goes back to the current round (§8) and the warehouse is notified. After **Goods given** the goods are with the volunteer, so they cannot cancel in the app and have to call the shelter or Admin.
 
-**FR-3.8 Pickup deadline.** A confirmed order must reach **Goods given** by 30 minutes before the next scheduled Agent-1 run:
-- orders from the 5 AM run, or from a cold-snap run (these only start between 6 AM and 1 PM, FR-7.6): by 4:30 PM,
-- orders from the 5 PM run: by 4:30 AM.
+**FR-3.8 Pickup deadline.** Each confirmed order has its own deadline for reaching **Goods given**: the later of
+- the run deadline, 30 minutes before the next scheduled Agent-1 run (4:30 PM for orders confirmed between 5 AM and 5 PM, including cold-snap and manual "run now" runs; 4:30 AM for orders confirmed after 5 PM), and
+- the accept time plus **[proposed]** 90 minutes, so a late accept always gets a real chance to pick up.
 
-At the deadline, any order not yet handed over is cancelled automatically. Its bundle quantities go back to Available and its request lines back to Open, so the next run re-allocates them. The volunteer, warehouse and shelter are notified. Admin sees it as a no-show, unless the volunteer accepted less than **[proposed]** 90 minutes before the deadline, in which case it is logged as "ran out of time", not counted against the volunteer. A 5 PM order can be collected overnight only if the warehouse is open, since opening hours are v2.
+At its deadline, an order not yet handed over is cancelled automatically, unless the volunteer is at the warehouse right now (**Reached warehouse** or **Volunteer reached** tapped). That order is skipped and checked again 30 minutes later, and cancelled then only if it is still not handed over. On cancel, its bundle quantities go back to Available and its request lines back to Open, so the next run re-allocates them. The volunteer, warehouse and shelter are notified, and Admin sees it as a no-show. A 5 PM order can be collected overnight only if the warehouse is open, since opening hours are v2.
 
 **FR-3.9** The volunteer can see a history of past deliveries.
 
@@ -141,7 +141,7 @@ Warehouse name, manager name, phone, password, state, city/district, and an addr
 - **[proposed]** Type: optional free text (≤ 30 characters), for example "T-shirt" or "Woollen". It lets the warehouse meet type preferences (FR-4.7a).
 - Count: the number of pieces in the bundle, ≥ 1.
 
-When the bundle is saved, Bedrock estimates the weight of one piece from its category, size, type and description, clamps it to a configured range for the category (for example, a blanket is 0.8 to 3 kg), and stores it on the bundle (FR-7.3a). The manager never types a weight.
+When the bundle is saved, Bedrock estimates the weight of one piece from its category, size, type and description, clamps it to a configured range for the category (for example, a blanket is 0.8 to 3 kg), and stores it on the bundle (FR-7.3a). The manager never types a weight. If the Bedrock call fails, the bundle gets the middle of its category's range and is flagged to Admin, so it can still be allocated.
 
 **FR-4.2** **[proposed]** Sizes by category:
 
@@ -155,15 +155,15 @@ When the bundle is saved, Bedrock estimates the weight of one piece from its cat
 
 **FR-4.4** After adding a bundle, the manager sees its Bundle ID in large type so they can write it on the goods. **[proposed]** The IDs can also be printed as a list.
 
-**FR-4.5** A bundle keeps a count of Available pieces. An order takes a quantity from a bundle, and that quantity moves through **Reserved** (in an order), then **Handed over** (goods given), then **Delivered**. A quantity that goes back to inventory is added back to Available. When an order takes part of a bundle, the manager packs that many pieces and labels them with the same Bundle ID.
+**FR-4.5** Every piece of a bundle is in exactly one state, and the bundle keeps a count for each: **Available**, **Reserved** (in an order), **Handed over** (goods given), **Unresolved** (a delivery cancelled after Goods given, FR-6.5), **Delivered** and **Lost**. The counts always add up to the bundle's total. An order takes a quantity from Available, and that quantity moves through Reserved, then Handed over, then Delivered. A quantity that goes back to inventory is added back to Available. When an order takes part of a bundle, the manager packs that many pieces and labels them with the same Bundle ID.
 
-**FR-4.6** The manager can view inventory filtered by category, size and type, with the Available and Reserved counts. A bundle with nothing Reserved can be edited or deleted.
+**FR-4.6** The manager can view inventory filtered by category, size and type, with the count for each state. A bundle can be edited or deleted only when all of its pieces are Available.
 
 ### 4.3 Orders and deliveries
 
 **FR-4.7** After each Agent-1 run (5 AM and 5 PM), the warehouse gets a "Pack these orders" notification. This is a separate notification, not a volunteer ping. Each order is one box for one shelter, with its bundle list and any type preference (FR-4.7a).
 
-**FR-4.7a** When the shelter's instructions ask for a specific type (for example "10 shirts, if possible 5 of them T-shirts"), the order shows that preference. While packing, the manager can swap a line for another Available bundle of the same category and size that matches the type. If none is in stock, they send what was allocated. Swaps are allowed until **Goods given**.
+**FR-4.7a** When the shelter's instructions ask for a specific type (for example "10 shirts, if possible 5 of them T-shirts"), the order shows that preference. While packing, the manager can swap a line for another Available bundle of the same category and size that matches the type. If none is in stock, they send what was allocated. Swaps are allowed until **Goods given**. A swap is all-or-nothing: the old bundle's pieces go back to Available and the new bundle's are Reserved only if it has enough Available. The order weight is recomputed, and the swap is refused if it would exceed the carry capacity of the confirmed volunteer (or, before confirmation, the pair's median capacity).
 
 **FR-4.8** When a volunteer is confirmed for an order, the warehouse is notified with the volunteer's name, the bundle list and a **Call volunteer** button. The volunteer's live location is shown once the trip has started (DF-2).
 
@@ -173,7 +173,7 @@ When the bundle is saved, Bedrock estimates the weight of one piece from its cat
 - **Volunteer reached** is enabled only after the volunteer has tapped Reached warehouse.
 - **Goods given** is enabled only after Volunteer reached.
 
-**FR-4.11** When the volunteer taps **Goods received**, the order's quantities leave the warehouse's inventory and the delivery leaves its active list. **[proposed]** It stays readable under History.
+**FR-4.11** When the warehouse taps **Goods given**, the order's quantities move from Reserved to Handed over and stop counting as warehouse stock (FR-4.5). When the volunteer taps **Goods received**, the delivery leaves the warehouse's active list. **[proposed]** It stays readable under History.
 
 ---
 
@@ -189,7 +189,7 @@ Shelter name, contact person, phone, password, state, city/district, address wit
 
 **FR-5.2** Every request has a required **Instructions** box in natural language, explaining what is urgent and why (for example "2 sweaters are urgent, 2 people are sick from the cold"). It can also ask for a specific type (for example "if possible, 5 of the 10 shirts as T-shirts"). **[proposed]** 500 characters max.
 
-**FR-5.2a** When the request is submitted (or edited), Bedrock reads the instructions once and stores, for each line, an urgency from 1 to 5 and any type preference. The shelter sees "We read this as: …" and can correct it. Agent-1 uses these stored values and never re-reads the raw text at run time.
+**FR-5.2a** When the request is submitted (or edited), Bedrock reads the instructions once and stores, for each line, an urgency from 1 to 5 and any type preference. The shelter sees "We read this as: …" and can correct it. Agent-1 uses these stored values and never re-reads the raw text at run time. If the Bedrock call fails, each line gets urgency 3 and no type preference, and the request is flagged to Admin, so it still takes part in the next run.
 
 **FR-5.3** Request states: **Open**, **Partly fulfilled**, **Fulfilled**, **Cancelled**. Quantities still outstanding stay open for later Agent-1 runs.
 
@@ -201,7 +201,7 @@ Shelter name, contact person, phone, password, state, city/district, address wit
 
 **FR-5.6** After the volunteer taps Reached shelter, the shelter's **Volunteer reached** button is enabled.
 
-**FR-5.7** When the volunteer taps Goods delivered, the shelter's screen shows the 6-digit OTP for that delivery. It is generated per delivery and **[proposed]** stays valid for 30 minutes, with regeneration allowed.
+**FR-5.7** When the volunteer taps Goods delivered, the shelter's screen shows the 6-digit OTP for that delivery. It is generated per delivery and **[proposed]** stays valid for 30 minutes, with regeneration allowed. Only a hash of the OTP is stored, and only the shelter ever sees the code. Regenerating does not reset the wrong-attempt count (DF-11).
 
 **FR-5.8** **[proposed]** The shelter can report a problem with a completed delivery (missing or wrong items). The report goes to Admin.
 
@@ -219,7 +219,7 @@ All agreed:
 
 **FR-6.4** Trigger any agent manually. This is needed for the demo and for testing.
 
-**FR-6.5** Handle flagged cases (OTP lockout, problem reports, no-shows) and cancel a delivery, which sends its bundle quantities back to inventory.
+**FR-6.5** Handle flagged cases (OTP lockout, problem reports, no-shows, AI and weather fallbacks) and cancel a delivery. A cancel before **Goods given** sends its bundle quantities back to Available. After Goods given the goods are with the volunteer, so a cancel moves them to **Unresolved** (FR-4.5). They go back to Available only when the warehouse taps **Goods returned**; otherwise Admin marks them **Lost**.
 
 **FR-6.6** Deactivate a user.
 
@@ -273,7 +273,7 @@ All agreed:
 - every order's warehouse → shelter pair has at least one volunteer who can deliver on it and carry the order's weight,
 - every order has a reason.
 
-Only errors in the AI's warehouse picks go back to the agent, with the list of errors, up to 3 tries. Packing and weight rules hold by construction in code, so they never trigger an AI retry. After 3 rejections the run is marked failed, nothing is saved, and Admin is alerted.
+Only errors in the AI's warehouse picks go back to the agent, with the list of errors, up to 3 tries. Packing and weight rules hold by construction in code, so they never trigger an AI retry. After 3 rejected picks, the run uses rank's own default warehouse picks (FR-7.3 step 1), which pass these checks by construction. The run is marked "AI fallback", the reasons say "default pick", and Admin is alerted. A run is marked failed, with nothing saved, only if the full check fails on code-built output.
 
 **FR-7.3c Saving safely.** Each order is saved only if its bundles still have enough Available pieces and its request lines still have enough Open pieces at save time (a manager edit or another run may have changed them). An order that fails this is skipped, its pieces stay Open for the next run, and the run is marked "partial" for Admin. Only one Agent-1 run saves at a time. A run that starts while another holds the lock waits and retries.
 
@@ -294,7 +294,7 @@ Both thresholds are configurable. On a cold snap:
 - a run delayed by the run lock (FR-7.3c) checks this window again before it starts, and is skipped if the window has closed,
 - at most one cold-snap run per **district** every 12 hours, tracked by the district's last cold-snap time,
 - the order reasons say "cold-wave alert" so Admin and the shelter can see why.
-Admin can also trigger a simulated cold snap for a district (FR-6.4), for the demo.
+Admin can also trigger a simulated cold snap for a district (FR-6.4), for the demo. If the forecast can't be fetched, Admin is flagged, since no cold snap can trigger while it's down.
 
 ---
 
@@ -322,6 +322,8 @@ So each order can be offered up to four times, each time to a different set of v
 ### 8.3 Agent-3 (loop)
 
 **FR-8.3** After a round closes (when its ping window from FR-3.3 expires), each order still without a volunteer moves to the next band. Agent-3 picks the eligible volunteers for that band, hands the list to the system, which pings them, and Agent-3 stops. The loop repeats until every order is either confirmed or past Round 4.
+- An order moves on only if it is still waiting for a volunteer in the round that just closed, so a duplicate or late trigger can't skip or repeat a round.
+- A round with no eligible volunteers moves to the next band at once, without waiting for the ping window.
 
 **FR-8.4** A volunteer already pinged for an order is not pinged again for it in a later round.
 
@@ -329,7 +331,7 @@ So each order can be offered up to four times, each time to a different set of v
 
 **FR-8.6** Quiet hours: no pings are sent between 10 PM and 6 AM. If a round would run past 10 PM, the order is cancelled (as in FR-8.5) and goes into the 5 AM Agent-1 run. This only affects orders that re-enter the rounds late because of a volunteer cancellation.
 
-**FR-8.7** An order cancelled by a volunteer (FR-3.7) before the pickup deadline re-enters the band it was in. An order that misses the deadline goes back to inventory (FR-3.8).
+**FR-8.7** An order cancelled by a volunteer (FR-3.7) before the pickup deadline re-enters the band it was in, with a fresh ping window, so it keeps moving through the rounds. An order that misses the deadline goes back to inventory (FR-3.8).
 
 > Note: only Agent-1 needs judgement from an AI. Agent-2 and Agent-3 are fixed rules (distance and filters), and they can be plain jobs.
 
@@ -341,9 +343,9 @@ So each order can be offered up to four times, each time to a different set of v
 
 **FR-9.2** Live volunteer tracking uses AWS Location Service. It runs only from Start trip (DF-1) until the delivery is Completed or cancelled, and never otherwise. It must keep working while the app is in the background.
 
-**FR-9.3** The 100 m check that unlocks "Reached warehouse" or "Reached shelter" is a distance check between the volunteer's last tracked position and the place. The app uses it to show the button, and the server checks it again when the button is tapped.
+**FR-9.3** The 100 m check that unlocks "Reached warehouse" or "Reached shelter" is a distance check between the volunteer's last tracked position and the place. The app uses it to show the button, and the server checks it again when the button is tapped. When GPS can't place the volunteer, the **I'm here** path (DF-3, DF-7) lets the warehouse or shelter confirm in person instead, marked "GPS unverified" and logged.
 
-**FR-9.4** Notifications are in-app plus push. Push reaches the Capacitor app; a role using the plain web app gets in-app notifications only, refreshed every 30 s. SMS is v2, because it needs DLT registration in India:
+**FR-9.4** Notifications are in-app plus push. Push reaches the Capacitor app, which every role uses (volunteers, warehouse managers and shelters), so the 5 AM "Pack these orders" notice arrives on time. The plain web app stays as a fallback with in-app notifications only, refreshed every 30 s. SMS is v2, because it needs DLT registration in India:
 - Volunteer: ping, confirmed, not needed, delivery cancelled.
 - Warehouse: pack these orders (after both Agent-1 runs), volunteer confirmed, volunteer arriving, order cancelled.
 - Shelter: order allocated, volunteer on the way, delivered, order cancelled.
