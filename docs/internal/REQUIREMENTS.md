@@ -59,6 +59,13 @@ Items under "Open questions" need a decision before build.
 | Max distance, any stay location → warehouse (km) | Required |
 | Trips per day (approx.) | Required, whole number ≥ 1 |
 
+### 3.1a Availability
+
+**FR-3.0** The volunteer home screen has an **Available** on/off toggle. While it is off, the volunteer is left out of the inputs to every agent: Agent-1's volunteer supply (FR-7.3) and Agent-2/3 pings (FR-8).
+- **[proposed]** Turning it off withdraws any open pings for that volunteer.
+- Turning it off does not cancel a delivery already confirmed. To drop that, use FR-3.7.
+- **[proposed]** The toggle defaults to on after signup.
+
 ### 3.2 Receiving and accepting pings
 
 **FR-3.1** The volunteer gets a ping only when all of these are true:
@@ -66,6 +73,7 @@ Items under "Open questions" need a decision before build.
 - that distance is also within the volunteer's own max stay→warehouse distance,
 - the warehouse→shelter distance is within the volunteer's max trip distance,
 - the order weight is within their carry capacity,
+- their Available toggle is on (FR-3.0),
 - they have trips left today (confirmed deliveries today < trips per day),
 - they have no other delivery in progress. **[proposed]**
 
@@ -197,18 +205,33 @@ All **[proposed]**:
 
 ## 7. Agent-1: Allocation (5:00 AM and 5:00 PM)
 
-**FR-7.1** Inputs: all open request quantities, all Available items, warehouse and shelter locations, and each request's instructions text.
+**FR-7.0** Scope: Agent-1 only decides **which items go from which warehouse to which shelter**, and splits each warehouse → shelter allocation into orders (boxes). It does not pick volunteers. That is Agent-2/3's job.
 
-**FR-7.2** Output: orders. Each order is one warehouse → one shelter, with a list of specific Item IDs. Items are moved to Reserved.
+**FR-7.1** Inputs:
+- all open request quantities and their instructions text,
+- all Available items with their warehouse,
+- warehouse and shelter locations,
+- volunteer supply around each warehouse: the count and carry capacities of volunteers whose Available toggle is on (FR-3.0) and who could reach that warehouse within the 15 km matching range (§8.1).
+
+**FR-7.2** Output: one single, final allocation per run, which is a list of orders. Each order is one warehouse → one shelter, with specific Item IDs and an estimated weight. Items are moved to Reserved. There are no drafts or second passes visible to users.
 
 **FR-7.3** Fairness rules (to agree on):
 - Urgency comes from the instructions text and is scored by the AI. The most urgent needs are served first.
 - **[proposed]** Spread items across shelters before fully serving one: no shelter gets a second unit of a line until every shelter with that line has one, unless urgency overrides.
-- **[proposed]** Prefer the nearest warehouse that has the item.
+- **Choosing between warehouses:** when the same item (category and size) is available at more than one warehouse, Agent-1 weighs the volunteer supply near each warehouse (FR-7.1) together with the distance to the shelter, and divides the quantity between warehouses accordingly. Stock sitting where no volunteer can carry it is not picked when other stock is reachable.
+- **Weight-based splitting:** when an allocation's estimated weight (FR-7.3a) is more than the volunteers near that warehouse can carry in one trip, it is split into several orders, each within a capacity those volunteers actually have.
 - **[proposed]** Size must match exactly. No substitutes in v1.
-- **[proposed]** Keep each order under a max weight (Open question Q1) so that a typical volunteer can carry it. Split it otherwise.
 
 **FR-7.3a** Weight is never entered by anyone. Agent-1 estimates each item's weight from its category, size and, for Others, the description (for example an adult blanket ≈ 1.5 kg, a shirt ≈ 0.3 kg). It sums these into an estimated order weight, which is matched against volunteer carry capacity (FR-3.1) and shown on pings as "≈ X kg".
+
+**FR-7.3b** Accuracy: before anything is saved, the system checks Agent-1's output and rejects it if any of these fail:
+- every Item ID exists, belongs to the stated warehouse and is Available,
+- no item is used twice,
+- no shelter gets more of a line than it has open,
+- every order is within the carry capacity of at least one available volunteer near its warehouse,
+- every order has a reason.
+
+On rejection, the agent is re-run with the list of errors. **[proposed]** After 3 rejections the run is marked failed, nothing is saved, and Admin is alerted.
 
 **FR-7.4** For each order, Agent-1 stores a short human-readable reason (for example "Shelter B: 2 adult-M sweaters marked urgent (illness); nearest stock at Warehouse 3"). Admin sees it, and **[proposed]** the shelter does too.
 
@@ -294,8 +317,6 @@ So each order can be offered up to four times, each time to a different set of v
 ## 12. Open questions
 
 **Q2. One ID per physical item?** If 40 blankets arrive, does the manager chalk 40 IDs? An alternative is one ID per bundle of the same category and size, with a quantity.
-
-**Q3. Agent-1 order size.** Should one shelter's allocation from one warehouse be split into several boxes when it is too heavy for one volunteer, or capped?
 
 **Q4. Ping window length** (proposed 30 min). With four rounds, an order allocated at 5 AM and pinged at 8 AM is settled by about 10 AM.
 

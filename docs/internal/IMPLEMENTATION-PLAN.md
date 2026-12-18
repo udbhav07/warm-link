@@ -26,9 +26,16 @@ Also needed, though not yet named (to confirm):
 
 | Agent | Trigger | What runs |
 |---|---|---|
-| Agent-1, allocation (FR-7) | EventBridge Scheduler cron at 05:00 and 17:00 IST | A Lambda running a Strands agent on Bedrock. Tools: read open requests, read available inventory, estimate weight (FR-7.3a), write orders. Stores its reasoning per order (FR-7.4). |
+| Agent-1, allocation (FR-7) | EventBridge Scheduler cron at 05:00 and 17:00 IST | A Lambda running a Strands agent on Bedrock. See 2.1a. |
 | Agent-2, Round 1 matching (FR-8.2) | EventBridge Scheduler cron at 08:00 and 18:00 IST | A Lambda that finds eligible volunteers within 0–5 km and puts one message per ping on the `pings` SQS queue. |
 | Agent-3, Rounds 2–4 (FR-8.3) | A one-off EventBridge Scheduler timer created when each round opens, firing when the ping window closes | A Lambda that, for each order still unassigned, either moves it to the next band and queues the pings, or cancels it after Round 4 (FR-8.5). |
+
+### 2.1a Agent-1 pipeline (one accurate output, FR-7.2, FR-7.3b)
+
+1. **Pre-compute in code, not the LLM:** open request lines, Available items grouped by warehouse, category and size, the warehouse → shelter distance matrix, and per-warehouse volunteer supply (count and capacity list of volunteers with `available = true` within 15 km). The model never does arithmetic on distances.
+2. **Strands agent on Bedrock** gets this as structured input, with tools for weight estimation (FR-7.3a) and urgency scoring of the instructions text. It returns a structured result (orders: warehouseId, shelterId, itemIds, estWeightKg, reason), using Strands structured output.
+3. **A validator in code** runs the FR-7.3b checks. On failure it feeds the errors back to the agent, up to 3 tries.
+4. **One commit:** a DynamoDB `TransactWriteItems` creates the orders and flips the items to Reserved together, so a half-saved allocation can't happen. (Transactions are capped at 100 items, so large runs are committed in chunks, one chunk per order.)
 
 Agent-2 and Agent-3 are distance and filter rules, so they are plain Lambdas and don't call Bedrock. That keeps them fast, cheap and predictable. They can become Strands agents later if needed.
 
@@ -61,7 +68,7 @@ Each queue has a dead-letter queue, and messages land there after 3 failed attem
 
 | Table | PK | SK | Notes |
 |---|---|---|---|
-| `Users` | `userId` | | role, phone, profile fields, stay locations. GSI on phone. |
+| `Users` | `userId` | | role, phone, profile fields, stay locations, `available` flag (FR-3.0). GSI on phone. Volunteer queries filter on `available = true`. |
 | `Items` | `warehouseId` | `itemId` | category, size, status, estimated weight. GSI on itemId. |
 | `Requests` | `shelterId` | `requestId` | line items, instructions, status. |
 | `Orders` | `orderId` | | warehouse, shelter, item IDs, weight, round, status, volunteerId, OTP. GSIs on warehouseId+status, shelterId+status, volunteerId+status. |
