@@ -94,7 +94,10 @@ function PingCard(props: {
         props.onDismissed()
       }
     } catch (e) {
-      props.onError((e as ApiError).message)
+      const err = e as ApiError
+      // Offline or a server error: the accept may already be recorded, so wait; Waiting re-taps Accept to recover.
+      if (kind === 'accept' && (err.status === 0 || err.status >= 500)) return props.onAccepted(p)
+      props.onError(err.message)
       setBusy(false)
     }
   }
