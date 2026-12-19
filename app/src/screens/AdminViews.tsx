@@ -29,7 +29,7 @@ function OrderActions({ o, onChange }: { o: AdminOrder; onChange: (o: AdminOrder
   if (o.status === 'unresolved')
     return (
       <div>
-        <button type="button" className="secondary" disabled={busy} onClick={() => act(() => api.adminMarkLost(o.orderId))}>
+        <button type="button" className="secondary" disabled={busy} onClick={() => confirm('Mark these goods lost? This cannot be undone.') && act(() => api.adminMarkLost(o.orderId))}>
           Mark goods lost
         </button>
         {error && <p className="error">{error}</p>}
@@ -55,8 +55,9 @@ function OrderActions({ o, onChange }: { o: AdminOrder; onChange: (o: AdminOrder
 }
 
 function OrderRow({ o: listed }: { o: AdminOrder }) {
-  const [changed, setO] = useState<AdminOrder | null>(null) // the answer to this row's own cancel or lost
-  const o = changed ?? listed
+  // The answer to this row's own cancel or lost, until a refresh brings a newer listed row.
+  const [changed, setO] = useState<{ from: AdminOrder; to: AdminOrder } | null>(null)
+  const o = changed?.from === listed ? changed.to : listed
   return (
     <li>
       <div>
@@ -69,7 +70,7 @@ function OrderRow({ o: listed }: { o: AdminOrder }) {
         </div>
         <div className="hint">{o.reason}</div>
       </div>
-      <OrderActions o={o} onChange={setO} />
+      <OrderActions o={o} onChange={(to) => setO({ from: listed, to })} />
     </li>
   )
 }
