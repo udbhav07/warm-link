@@ -101,10 +101,13 @@ def save_profile(user: User, old_phone: str) -> None:
     except ClientError as e:
         if e.response["Error"]["Code"] == "TransactionCanceledException":
             reasons = e.response.get("CancellationReasons") or []
-            if reasons and reasons[0].get("Code") == "ConditionalCheckFailed":
+            codes = [r.get("Code") for r in reasons]
+            if codes and codes[0] in ("ConditionalCheckFailed", "TransactionConflict"):
                 row = db.table("Users").get_item(Key={"userId": user.user_id}, ConsistentRead=True).get("Item") or {}
                 if row.get("status") == UserStatus.ACTIVE.value:
-                    raise ApiError(409, "changed", "Your profile changed meanwhile. Reload and save again.") from None
+                    raise ApiError(409, "changed", "Your profile changed meanwhile. Please save again.") from None
                 raise ApiError(403, "deactivated", "This account has been deactivated.") from None
-            raise ApiError(409, "conflict", "This phone number is already registered.") from None
+            if "ConditionalCheckFailed" in codes[1:]:
+                raise ApiError(409, "conflict", "This phone number is already registered.") from None
+            raise ApiError(409, "changed", "Your profile changed meanwhile. Please save again.") from None
         raise
