@@ -2,6 +2,7 @@
 
 import re
 import secrets
+from datetime import datetime
 
 # 6 chars, no confusable characters (0/O, 1/I/L), so IDs are easy to chalk on goods and read back.
 BUNDLE_ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -25,3 +26,8 @@ def ping_id(order_id_: str, volunteer_id: str, round_: int) -> str:
 
 def is_bundle_id(value: str) -> bool:
     return re.fullmatch(BUNDLE_ID_PATTERN, value) is not None
+
+
+def new_request_id(now: datetime) -> str:
+    """Sorts by creation time, so a shelter's requests list newest first with one query."""
+    return now.strftime("R%Y%m%d%H%M%S") + "".join(secrets.choice(BUNDLE_ID_ALPHABET) for _ in range(4))

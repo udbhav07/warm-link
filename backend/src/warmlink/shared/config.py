@@ -38,6 +38,14 @@ PIECE_WEIGHT_RANGE_KG: dict[str, tuple[float, float]] = {
     "others": (0.1, 5.0),
 }
 
+
+
+def mid_piece_weight_kg(category: str) -> float:
+    """Stand-in weight until the estimator answers, and its fallback when Bedrock fails (FR-4.1)."""
+    low, high = PIECE_WEIGHT_RANGE_KG[category]
+    return round((low + high) / 2, 2)
+
+
 # key -> default. Keys are SSM parameter names relative to /warmlink/<env>/.
 DEFAULTS: dict[str, object] = {
     "bedrock/region": "ap-south-1",

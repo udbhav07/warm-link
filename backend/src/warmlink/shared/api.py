@@ -14,12 +14,14 @@ from pydantic import Field
 
 from warmlink.shared.enums import AcceptStatus, OrderStatus, Role, UserStatus
 from warmlink.shared.models import (
+    Bundle,
     BundleId,
     Contract,
     Phone,
     PlaceProfile,
     Point,
     Qty,
+    Request,
     SizeChoice,
     TypePreference,
     Urgency,
@@ -186,6 +188,10 @@ class PatchBundleRequest(SizeChoice):
     count: Qty
 
 
+class BundleList(Contract):
+    bundles: list[Bundle]
+
+
 class SwapRequest(Contract):
     from_bundle_id: BundleId
     to_bundle_id: BundleId
@@ -215,6 +221,10 @@ class PatchRequestRequest(Contract):
     instructions: str | None = Field(default=None, min_length=1, max_length=500)
     lines: list[RequestLineInput] | None = None  # replaces lines not yet in an order
     corrections: list[ReadBackCorrection] = []
+
+
+class RequestList(Contract):
+    requests: list[Request]
 
 
 class OtpView(Contract):

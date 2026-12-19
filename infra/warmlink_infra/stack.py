@@ -64,6 +64,7 @@ class WarmLinkStack(Stack):
             )
 
         self._accounts(env_name, removal)
+        self._inventory(env_name, removal)
 
     def _function(self, name: str, handler: str, env_name: str, removal: RemovalPolicy, environment: dict | None = None) -> lambda_.Function:
         log_group = logs.LogGroup(self, f"{name}Logs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=removal)
@@ -165,6 +166,7 @@ class WarmLinkStack(Stack):
         stage.add_property_override("DefaultRouteSettings", {"ThrottlingRateLimit": 20, "ThrottlingBurstLimit": 40})
 
         jwt = authorizers.HttpUserPoolAuthorizer("Cognito", pool, user_pool_clients=[client])
+        self._api, self._jwt = api, jwt
         login_routes = integrations.HttpLambdaIntegration("LoginIntegration", login)
         accounts_routes = integrations.HttpLambdaIntegration("AccountsIntegration", accounts)
         for path in ("/login", "/login/new-password"):
@@ -179,3 +181,37 @@ class WarmLinkStack(Stack):
         CfnOutput(self, "ApiUrl", value=api.api_endpoint)
         CfnOutput(self, "UserPoolId", value=pool.user_pool_id)
         CfnOutput(self, "UserPoolClientId", value=client.user_pool_client_id)
+
+    def _routes(self, name: str, fn: lambda_.Function, routes: dict[str, list[apigw.HttpMethod]]) -> None:
+        integration = integrations.HttpLambdaIntegration(f"{name}Integration", fn)
+        for path, methods in routes.items():
+            self._api.add_routes(path=path, methods=methods, integration=integration, authorizer=self._jwt)
+
+    def _inventory(self, env_name: str, removal: RemovalPolicy) -> None:
+        """HLD L6 (warehouse bundles) and L7 (shelter requests)."""
+        t = self.tables
+        warehouse = self._function("Warehouse", "warmlink.warehouse.handler.handler", env_name, removal)
+        t["Users"].grant_read_data(warehouse)
+        t["Bundles"].grant_read_write_data(warehouse)
+        t["Config"].grant_read_write_data(warehouse)  # bundle#<id> uniqueness claims
+        self._routes(
+            "Warehouse",
+            warehouse,
+            {
+                "/bundles": [apigw.HttpMethod.GET, apigw.HttpMethod.POST],
+                "/bundles/{id}": [apigw.HttpMethod.PATCH, apigw.HttpMethod.DELETE],
+            },
+        )
+
+        shelter = self._function("Shelter", "warmlink.shelter.handler.handler", env_name, removal)
+        t["Users"].grant_read_data(shelter)
+        t["Requests"].grant_read_write_data(shelter)
+        self._routes(
+            "Shelter",
+            shelter,
+            {
+                "/requests": [apigw.HttpMethod.GET, apigw.HttpMethod.POST],
+                "/requests/{id}": [apigw.HttpMethod.PATCH],
+                "/requests/{id}/cancel": [apigw.HttpMethod.POST],
+            },
+        )

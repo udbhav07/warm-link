@@ -198,6 +198,8 @@ class Request(Contract):
     lines: list[RequestLine] = Field(min_length=1)
     status: RequestStatus = RequestStatus.OPEN
     read_flagged: bool = False  # Bedrock read failed, defaults used (FR-5.2a)
+    # Bumped by every write (shelter edits, Agent-1 allocation); each writer conditions on the version it read.
+    version: int = Field(default=0, ge=0)
     created_at: datetime
 
     @model_validator(mode="after")
@@ -206,6 +208,11 @@ class Request(Contract):
         if len(nos) != len(set(nos)):
             raise ValueError("line_no must be unique within a request")
         return self
+
+    @property
+    def allocated(self) -> bool:
+        """Some quantity is already in an order (FR-5.4)."""
+        return any(line.open_qty < line.qty for line in self.lines)
 
 
 # ---------------------------------------------------------------- Orders (Agent-1 -> Agent-2/3 handoff)
