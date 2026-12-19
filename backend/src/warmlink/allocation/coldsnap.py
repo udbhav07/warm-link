@@ -32,16 +32,18 @@ def is_snap(tonight_min: float, past_avg_min: float) -> bool:
     return tonight_min <= float(DEFAULTS["cold_snap/cool_temp_c"]) and past_avg_min - tonight_min >= float(DEFAULTS["cold_snap/drop_below_avg_c"])
 
 
-def forecast(point: Point) -> tuple[float, float]:
-    """(tonight's minimum, the average minimum of the past 7 days), from Open-Meteo (no key)."""
+def forecast(point: Point, at: datetime) -> tuple[float, float]:
+    """(the coming night's minimum, the average minimum of the past 7 days), from Open-Meteo (no key)."""
     query = urllib.parse.urlencode({"latitude": point.lat, "longitude": point.lng, "daily": "temperature_2m_min",
                                     "past_days": 7, "forecast_days": 2, "timezone": "Asia/Kolkata"})
     with urllib.request.urlopen(f"{FORECAST_URL}?{query}", timeout=10) as r:
         mins = json.load(r)["daily"]["temperature_2m_min"]  # 7 past days, today, tomorrow
+    # The night's low falls around dawn: before 06:00 it is today's minimum (mins[7]), after it tomorrow's (mins[8]).
+    tonight = mins[7] if at.astimezone(IST).hour < 6 else mins[8]
     past = [m for m in mins[:7] if m is not None]
-    if mins[-1] is None or not past:
+    if tonight is None or not past:
         raise ValueError("forecast has gaps")
-    return float(mins[-1]), mean(past)  # tomorrow's daily minimum is tonight's low, around dawn
+    return float(tonight), mean(past)
 
 
 def districts() -> dict[str, list[User]]:
@@ -98,12 +100,14 @@ def _cooled(row: DistrictColdSnap, at: datetime) -> bool:
     return row.last_extra_run_at is None or at - row.last_extra_run_at >= timedelta(hours=float(DEFAULTS["cold_snap/cooldown_h"]))
 
 
-def _start_run(shelters: list[User]) -> None:
-    """Same path as Admin's Run now: the allocation start Lambda, asynchronously; a locked run is picked up by the
-    next scheduled run, which applies the boost anyway."""
+def _start_run(shelters: list[User]) -> str:
+    """The allocation start Lambda, waited on so a run refused by the lock doesn't use up the 12 h cooldown:
+    "started" or "locked" (the next check retries while the window lasts)."""
     payload = {"trigger": RunTrigger.COLD_SNAP.value, "shelters": sorted(s.user_id for s in shelters)}
-    boto3.client("lambda").invoke(FunctionName=os.environ["ALLOCATION_START_FUNCTION"], InvocationType="Event",
-                                  Payload=json.dumps(payload).encode())
+    r = boto3.client("lambda").invoke(FunctionName=os.environ["ALLOCATION_START_FUNCTION"], Payload=json.dumps(payload).encode())
+    if r.get("FunctionError"):
+        raise RuntimeError(f"allocation start failed: {r['Payload'].read()[:200]!r}")
+    return json.load(r["Payload"]).get("status", "failed")
 
 
 def check(at: datetime) -> dict:
@@ -111,24 +115,22 @@ def check(at: datetime) -> dict:
     errors = []
     for district, shelters in districts().items():
         done["districts"] += 1
-        try:
+        try:  # one district's failure never stops the others, and the status row is always written
             point = Point(lat=mean(s.place.point.lat for s in shelters), lng=mean(s.place.point.lng for s in shelters))
-            tonight, past = forecast(point)
-        except Exception as e:  # no snap can trigger while the forecast is down: Admin is flagged
-            log.exception("forecast for %s failed", district)
+            tonight, past = forecast(point, at)
+            row = next_state(_load(district), is_snap(tonight, past), at)
+            if row.active:
+                done["active"] += 1
+                if in_window(at) and _cooled(row, at) and _start_run(shelters) == "started":
+                    row = row.model_copy(update={"last_extra_run_at": at})
+                    done["runs"] += 1
+            _save(row)
+            log.info(json.dumps({"event": "cold_snap_check", "district": district, "tonight": tonight, "pastAvg": round(past, 1),
+                                 "active": row.active, "capped": row.capped}))
+        except Exception as e:  # e.g. the forecast is down: no snap can trigger, so Admin is flagged
+            log.exception("cold-snap check for %s failed", district)
             errors.append(f"{district}: {e}"[:200])
             done["failed"] += 1
-            continue
-        row = next_state(_load(district), is_snap(tonight, past), at)
-        if row.active:
-            done["active"] += 1
-            if in_window(at) and _cooled(row, at):
-                _start_run(shelters)
-                row = row.model_copy(update={"last_extra_run_at": at})
-                done["runs"] += 1
-        _save(row)
-        log.info(json.dumps({"event": "cold_snap_check", "district": district, "tonight": tonight, "pastAvg": round(past, 1),
-                             "active": row.active, "capped": row.capped}))
     db.table("Config").put_item(Item={"pk": WEATHER_KEY, "ok": not errors, "errors": errors, "at": at.isoformat()})
     return done
 
@@ -142,9 +144,8 @@ def simulate(district: str, at: datetime) -> dict:
         return {"district": district, "active": False, "run": "no_shelters"}
     row = _load(district)
     row = row.model_copy(update={"active": True, "started_at": at, "capped": False})
-    run = "quiet_hours" if quiet(at) else "started"
+    run = "quiet_hours" if quiet(at) else _start_run(shelters)
     if run == "started":
-        _start_run(shelters)
         row = row.model_copy(update={"last_extra_run_at": at})
     _save(row)
     return {"district": district, "active": True, "run": run}

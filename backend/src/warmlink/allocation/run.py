@@ -112,6 +112,7 @@ def start(trigger: RunTrigger, now: datetime | None = None, only_shelters: set[s
         if only_shelters is not None:
             plan.islands = [i for i in plan.islands if i.shelters & only_shelters]
             plan.left_out = [s for s in plan.left_out if s in only_shelters]
+            plan.cut_pairs = [p for p in plan.cut_pairs if p[1] in only_shelters]
         bins = batch(plan.islands, max_shelters)
         _put_run(
             AgentRun(

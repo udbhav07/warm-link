@@ -53,9 +53,11 @@ def test_window_is_6am_to_1pm_and_5_to_6pm(at, ok):
 @pytest.fixture
 def weather(seeded, monkeypatch):
     started: list[list[str]] = []
-    monkeypatch.setattr(coldsnap, "_start_run", lambda shelters: started.append(sorted(s.user_id for s in shelters)))
+    status = {"run": "started"}
+    monkeypatch.setattr(coldsnap, "_start_run", lambda shelters: started.append(sorted(s.user_id for s in shelters)) or status["run"])
+    monkeypatch.setattr(coldsnap, "_run_status", status, raising=False)
     temps = {"tonight": 3.0, "past": 8.0}
-    monkeypatch.setattr(coldsnap, "forecast", lambda point: (temps["tonight"], temps["past"]))
+    monkeypatch.setattr(coldsnap, "forecast", lambda point, at: (temps["tonight"], temps["past"]))
     return started, temps
 
 
@@ -78,7 +80,7 @@ def test_no_extra_run_outside_the_window_but_the_snap_still_counts(weather):
 
 
 def test_a_forecast_failure_is_flagged_and_changes_nothing(weather, monkeypatch):
-    monkeypatch.setattr(coldsnap, "forecast", lambda point: (_ for _ in ()).throw(OSError("timed out")))
+    monkeypatch.setattr(coldsnap, "forecast", lambda point, at: (_ for _ in ()).throw(OSError("timed out")))
     assert coldsnap.check(ist(9))["failed"] == 1
     status = db.table("Config").get_item(Key={"pk": coldsnap.WEATHER_KEY})["Item"]
     assert status["ok"] is False and "timed out" in status["errors"][0]
@@ -116,3 +118,30 @@ def test_admin_simulate_starts_a_snap_and_a_run(weather):
     assert started and coldsnap.active_districts() == {"Hyderabad"}
     assert coldsnap.simulate("Hyderabad", ist(23))["run"] == "quiet_hours"
     assert coldsnap.simulate("Nowhere", ist(15))["run"] == "no_shelters"
+
+
+def test_a_locked_run_keeps_the_cooldown_free_so_the_next_check_retries(weather):
+    started, _ = weather
+    coldsnap._run_status["run"] = "locked"
+    coldsnap.check(ist(6))
+    coldsnap._run_status["run"] = "started"
+    assert coldsnap.check(ist(9))["runs"] == 1 and len(started) == 2
+
+
+def test_a_save_failure_in_one_district_still_writes_the_status(weather, monkeypatch):
+    monkeypatch.setattr(coldsnap, "_save", lambda row: (_ for _ in ()).throw(RuntimeError("throttled")))
+    assert coldsnap.check(ist(9))["failed"] == 1
+    assert db.table("Config").get_item(Key={"pk": coldsnap.WEATHER_KEY})["Item"]["ok"] is False
+
+
+@pytest.mark.parametrize(("hour", "expect"), [(0, 1.0), (3, 1.0), (6, 2.0), (21, 2.0)])
+def test_the_coming_night_is_today_before_6am_and_tomorrow_after(monkeypatch, hour, expect):
+    body = json.dumps({"daily": {"temperature_2m_min": [10.0] * 7 + [1.0, 2.0]}}).encode()
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, *a): return body
+
+    monkeypatch.setattr(coldsnap.urllib.request, "urlopen", lambda url, timeout: Resp())
+    assert coldsnap.forecast(coldsnap.Point(lat=17.4, lng=78.5), ist(hour)) == (expect, 10.0)
