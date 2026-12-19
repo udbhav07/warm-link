@@ -208,6 +208,8 @@ class LocationUpdate(Contract):
 
 class ReachedRequest(Contract):
     im_here: bool = False  # GPS fallback (DF-3, DF-7): marks the step gpsUnverified
+    point: Point | None = None  # the fix at the tap; else the tracker's last stored one (FR-9.3)
+    accuracy_m: float = Field(default=50, ge=0)
 
 
 class OtpSubmit(Contract):

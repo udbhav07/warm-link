@@ -21,7 +21,7 @@ from warmlink.delivery.orders import ON_TRIP
 from warmlink.shared import api, db
 from warmlink.shared.config import DEFAULTS
 from warmlink.shared.enums import Actor, OrderStatus as S, Role
-from warmlink.shared.http import ApiError, api_handler, caller, parse, respond
+from warmlink.shared.http import ApiError, api_handler, caller, log, parse, respond
 from warmlink.shared.models import Order, User
 
 GROUP_KM = 2  # FR-3.4b
@@ -128,7 +128,16 @@ def reached(me: User, o: Order, body: api.ReachedRequest, at: datetime, *, shelt
         orders.advance(o, to, Actor.VOLUNTEER, set_extra=f"{flag} = :t", values={":t": True})
         orders.audit(o, me.user_id, "im_here", at, to=to, gps_unverified=True)
         return
-    d = location.distance_m(me.user_id, place, at)
+    if body.point is not None:
+        # The tracker's filter may skip a fix from someone standing still, so the tap's own fix decides; it is
+        # stored too, best effort, for the place's live view.
+        d = km(body.point, place) * 1000
+        try:
+            location.record(me.user_id, body.point, body.accuracy_m, at)
+        except Exception:
+            log.warning("tracker refused the reached fix for %s", o.order_id, exc_info=True)
+    else:
+        d = location.distance_m(me.user_id, place, at)
     if d is None:
         raise ApiError(409, "no_position", "We can't see your location. Tap I'm here so the staff can confirm you.")
     if d > location.REACHED_M:

@@ -341,3 +341,16 @@ def test_position_time_is_the_servers(world, mine):
     future = (AT + timedelta(hours=5)).isoformat()
     call("POST /location", vid, body={"point": {"lat": 17.4, "lng": 78.4}, "accuracyM": 5, "ts": future})
     assert world.positions[vid]["SampleTime"] == AT
+
+
+def test_reached_uses_the_fix_sent_with_the_tap(world, mine):
+    o, vid = mine
+    call("POST /trips", vid, body={"orderIds": [o.order_id]})
+    wh = user(o.warehouse_id).place.point
+    far = {"lat": wh.lat + 0.01, "lng": wh.lng}
+    stand_at(world, vid, wh, ago=timedelta(minutes=30))  # the tracker's last kept fix is stale
+    r = call("POST /orders/{orderId}/reached-warehouse", vid, o.order_id, {"point": far, "accuracyM": 5})
+    assert r["body"]["code"] == "not_there"
+    r = call("POST /orders/{orderId}/reached-warehouse", vid, o.order_id, {"point": {"lat": wh.lat, "lng": wh.lng}, "accuracyM": 5})
+    assert r["status"] == 200 and not order(o.order_id).gps_unverified_warehouse
+    assert world.positions[vid]["SampleTime"] == AT  # also stored for the place's view
