@@ -40,7 +40,9 @@ def test_every_notice_is_also_pushed(app_arn, monkeypatch):
     push.register(v, TOKEN)
     sent = []
     real = push._sns()
-    monkeypatch.setattr(push, "_sns", lambda: type("Rec", (), {"publish": lambda self, **k: sent.append(k) or real.publish(**k)})())
+    rec = type("Rec", (), {"publish": lambda self, **k: sent.append(k) or real.publish(**k),
+                           "__getattr__": lambda self, name: getattr(real, name)})()
+    monkeypatch.setattr(push, "_sns", lambda: rec)
     notify(v, "order_expired", "Delivery X expired.", "X", ASSIGNMENT_NOW)
     [m] = sent
     gcm = json.loads(json.loads(m["Message"])["GCM"])["fcmV1Message"]["message"]
@@ -58,3 +60,25 @@ def test_a_disabled_endpoint_is_forgotten(app_arn):
     boto3.client("sns", region_name="ap-south-1").set_endpoint_attributes(EndpointArn=a, Attributes={"Enabled": "false"})
     assert push.send(v, "hello") == 0
     assert arns(v) == []
+
+
+def test_a_phone_that_changes_accounts_stops_getting_the_old_ones_notices(app_arn):
+    vols = [i["userId"] for i in db.table("Users").scan()["Items"] if i.get("role") == "volunteer"][:2]
+    push.register(vols[0], TOKEN)
+    push.register(vols[1], TOKEN)  # same phone, now the other account
+    assert push.send(vols[0], "for the old account") == 0 and arns(vols[0]) == []
+    assert push.send(vols[1], "for the new account") == 1
+
+
+def test_an_account_keeps_at_most_five_phones(app_arn):
+    v = vid()
+    made = [push.register(v, f"{TOKEN}-{n}") for n in range(7)]
+    assert arns(v) == made[-push.MAX_DEVICES:]
+
+
+def test_a_deactivated_account_gets_no_push(app_arn):
+    v = vid()
+    push.register(v, TOKEN)
+    db.table("Users").update_item(Key={"userId": v}, UpdateExpression="SET #s = :d",
+                                  ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":d": "deactivated"})
+    assert push.send(v, "hello") == 0
