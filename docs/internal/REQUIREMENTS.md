@@ -24,7 +24,7 @@ Items under "Open questions" need a decision before build.
 | Ping | A notification offering an order to a volunteer, with Accept and Dismiss. |
 | Round | One attempt to find a volunteer for an order within one radius band. |
 | Stay location | A place where a volunteer usually is (home, college, office). |
-| Island | A group of shelters and warehouses that goods can actually move between in this run (FR-7.0a). Built fresh at each Agent-1 run. |
+| Island | A group of shelters and warehouses that goods can actually move between in this run (FR-7.0a). Built fresh by a separate partitioning step that runs just before each Agent-1 run starts; Agent-1 never builds or changes islands. |
 
 ---
 
@@ -75,11 +75,11 @@ Items under "Open questions" need a decision before build.
 
 **FR-3.1** The volunteer gets a ping only when all of these are true:
 - the warehouse is within the current round's radius band of one of their stay locations (§8),
-- that distance is also within the volunteer's own max stay→warehouse distance,
-- the warehouse→shelter distance is within the volunteer's max trip distance,
-- the order weight is within their carry capacity,
+- that distance is also within the volunteer's own max stay→warehouse distance, plus the round's distance tolerance (FR-8.2a),
+- the warehouse→shelter distance is within the volunteer's max trip distance, plus the round's distance tolerance (FR-8.2a),
+- the order weight is within their carry capacity, plus the current round's weight tolerance (FR-8.2a),
 - their Available toggle is on (FR-3.0),
-- they have trips left today: confirmed orders for today < trips per day. The count resets at midnight IST. **[proposed]** Each confirmed order counts as one trip, even if it is later grouped (FR-3.4b). A cancel before **Goods given** (by the volunteer, the warehouse or Admin) gives the trip back to the day the order was confirmed. An order that misses its pickup deadline (FR-3.8) does not.
+- they have trips left today: confirmed orders for today < trips per day (Round 4 allows one extra, FR-8.2b). The count resets at midnight IST. **[proposed]** Each confirmed order counts as one trip, even if it is later grouped (FR-3.4b). A cancel before **Goods given** (by the volunteer, the warehouse or Admin) gives the trip back to the day the order was confirmed. An order that misses its pickup deadline (FR-3.8) does not.
 
 **FR-3.2** A ping shows the warehouse area, the shelter area, both distances, the order weight, the piece count and the response deadline. It has **Accept** and **Dismiss** buttons.
 
@@ -231,7 +231,7 @@ All agreed:
 
 **FR-7.0** Scope: Agent-1 only decides **which bundle quantities go from which warehouse to which shelter**, and splits each warehouse → shelter allocation into orders (boxes). It does not pick volunteers. That is Agent-2/3's job.
 
-**FR-7.0a** Each run is split into **delivery islands**, built fresh from that run's data:
+**FR-7.0a** Before Agent-1 starts, a separate partitioning step splits the run's data into **delivery islands**. It finishes first, and each Agent-1 instance only receives its own island (or batch of islands) to allocate:
 - Shelters with open requests and warehouses with matching stock are linked when at least one available volunteer can deliver on that pair (FR-7.1). Each group of linked places is one island. Goods can never move between islands, so allocating an unsplit island on its own loses nothing.
 - An island with more than **[proposed]** 40 shelters is split into tightly linked sub-areas (community detection), so the fewest good pairs are lost. The pairs cut by a split aren't usable in that run and are logged on the run record.
 - Small islands are batched together into one Agent-1 instance up to the same size limit.
@@ -241,7 +241,7 @@ All agreed:
 - all open request quantities, with the urgency and type preference already read from the instructions (FR-5.2a). The raw instructions text is not sent,
 - all bundles with Available pieces, with their warehouse,
 - warehouse and shelter locations,
-- volunteer supply for each warehouse → shelter pair: the count and carry capacities of volunteers who can deliver on that pair. That means their Available toggle is on (FR-3.0; volunteers with it off are never sent), one of their stay locations is within 15 km of the warehouse (§8.1) and within their own max stay→warehouse distance, and the pair's distance is within their max trip distance.
+- volunteer supply for each warehouse → shelter pair: the count and carry capacities of volunteers who can deliver on that pair. That means their Available toggle is on (FR-3.0; volunteers with it off are never sent), one of their stay locations is within 15 km of the warehouse (§8.1) and within their own max stay→warehouse distance + 15%, and the pair's distance is within their max trip distance + 15% (the loosest round, FR-8.2a).
 - Volunteers are sent as counts and capacity figures per pair, never as individual records. A volunteer who can serve several pairs is counted on each of them, so per-pair counts overstate real capacity. This is accepted for v1: orders nobody takes go back to inventory after Round 4 (FR-8.5).
 - Request lines with no matching stock in the island, and bundles nobody asked for, are left out.
 - Identical bundles (same category, size, type) at one warehouse are merged into one row. After packing, each merged row is turned back into Bundle IDs, using the bundles with the most Available pieces first, so each order lists as few Bundle IDs as possible.
@@ -302,22 +302,40 @@ Admin can also trigger a simulated cold snap for a district (FR-6.4), for the de
 
 ### 8.1 Radius bands
 
-There are four rounds per order, measured from the volunteer's stay location to the warehouse:
+There are four rounds per order. The band is only the distance from the volunteer's stay location to the warehouse; the warehouse→shelter distance is never part of the band:
 
-| Round | Band | Run by |
+| Round | Band (stay → warehouse) | Run by |
 |---|---|---|
 | 1 | 0–5 km | Agent-2 |
-| 2 | 5–8 km | Agent-3 |
-| 3 | 8–10 km | Agent-3 |
-| 4 | 10–15 km | Agent-3 |
+| 2 | 4–8 km | Agent-3 |
+| 3 | 7–12 km | Agent-3 |
+| 4 | 11–15 km | Agent-3 |
 
-So each order can be offered up to four times, each time to a different set of volunteers.
+The bands overlap by 1 km, so nobody falls between two rounds. A volunteer in an overlap is pinged only in the first round that reaches them (FR-8.4). So each order can be offered up to four times, each time to a different set of volunteers.
 
 ### 8.2 Agent-2 (right after each Agent-1 run)
 
 **FR-8.1** Agent-2 starts as soon as an Agent-1 run ends (scheduled, cold-snap or manual), and handles only that run's orders. If the run ends during quiet hours (FR-8.6), as the 5 AM run does, Agent-2 waits until 6 AM. For every order from that run that has not started Round 1, Agent-2 finds the eligible volunteers in Round 1 (FR-3.1) and hands the list to the system, which pings them. Then Agent-2 stops. Orders already in Rounds 2 to 4 belong to Agent-3 and are never restarted.
 
-**FR-8.2** **[proposed]** Each order pings at most 10 volunteers per round, nearest first, so a few nearby people aren't flooded.
+**FR-8.2** **[proposed]** Each order pings at most 10 volunteers per round, so a few nearby people aren't flooded. Volunteers who fit all their own limits (carry capacity and both max distances) come first, nearest first, then those who need a tolerance (FR-8.2a), smallest overage first.
+
+**FR-8.2a** A volunteer's carry capacity, max stay→warehouse distance and max trip distance (warehouse→shelter) are approximate preferences, so every round may go a little over them, more in later rounds. An order can be offered to a volunteer only if its weight is at most capacity × (1 + weight tolerance) and each of the two distances is at most that max × (1 + distance tolerance):
+
+| Round | Weight tolerance | Distance tolerance |
+|---|---|---|
+| 1 | 3% | 10% |
+| 2 | 10% | 10% |
+| 3 | 15% | 15% |
+| 4 | 20% | 15% |
+
+The tolerances never stretch the round's band itself. Agent-3's rounds (2 to 4) get more allowance than Agent-2's Round 1, and the allowance rises as the round number goes up (weight every round, distance from Round 3). The tolerances are configurable.
+
+**FR-8.2b** Volunteer filtering, done by code before the volunteer list is handed to Agent-2 or Agent-3, in every round (1 to 4):
+- volunteers whose Available toggle is off right now are removed (FR-3.0),
+- Rounds 1 to 3: volunteers who already have as many confirmed orders today as their trips per day (profile field) are removed,
+- Round 4: a volunteer can be asked for one order more than their trips per day.
+
+Grouping orders into one trip (FR-3.4b) still uses the plain capacity, because the volunteer chooses it.
 
 ### 8.3 Agent-3 (loop)
 
@@ -327,7 +345,7 @@ So each order can be offered up to four times, each time to a different set of v
 
 **FR-8.4** A volunteer already pinged for an order is not pinged again for it in a later round.
 
-**FR-8.5** After Round 4 (10–15 km), an order with no volunteer is cancelled. Its bundle quantities go back to Available, its request quantities go back to Open, and the next Agent-1 run retries them. The warehouse and shelter are notified.
+**FR-8.5** After Round 4 (11–15 km), an order with no volunteer is cancelled. Its bundle quantities go back to Available, its request quantities go back to Open, and the next Agent-1 run retries them. The warehouse and shelter are notified.
 
 **FR-8.6** Quiet hours: no pings are sent between 10 PM and 6 AM. If a round would run past 10 PM, the order is cancelled (as in FR-8.5) and goes into the 5 AM Agent-1 run. This only affects orders that re-enter the rounds late because of a volunteer cancellation.
 

@@ -56,6 +56,8 @@ Client: one web app for all roles, wrapped with **Capacitor** for the mobile bui
 
 ### 2.1b Island builder (FR-7.0a)
 
+The island builder is plain code, not part of Agent-1, and runs to completion before any Agent-1 instance starts. Each `allocation` message carries the shelter and warehouse IDs of one instance, and the instance reads only those.
+
 1. Build a graph: one node per shelter with open lines and per warehouse with matching stock, and an edge for each pair with volunteer supply of at least 1.
 2. `networkx.connected_components` gives the islands. Splitting here is exact, because no goods can cross between components.
 3. An island over 40 shelters is split with `networkx.community.louvain_communities` (fixed `seed`, so reruns give the same split). Edges cut by the split are logged on the AgentRuns row.
@@ -94,7 +96,7 @@ Each queue has a dead-letter queue, and messages land there after 3 failed attem
   - No volunteer after Round 4, or quiet hours, gives `unassigned` and returns the stock (FR-8.5, FR-8.6).
   - An Admin cancel before `goods_given` gives `cancelled` and returns the stock. After `goods_given` it gives `unresolved`, and the quantities move from Handed over to Unresolved. Then the warehouse's **Goods returned** gives `returned` (back to Available), or Admin's **Mark lost** gives `lost` (FR-6.5).
   - Five wrong OTPs set `otp_flagged` (DF-11).
-- **Bundle swap (FR-4.7a):** one transaction, grouped per item, that releases the old bundle's quantity, reserves the new bundle's only if `availableCount` covers it, recomputes the order weight, and is refused if the weight exceeds the confirmed volunteer's carry capacity (or the pair's median before confirmation).
+- **Bundle swap (FR-4.7a):** one transaction, grouped per item, that releases the old bundle's quantity, reserves the new bundle's only if `availableCount` covers it, recomputes the order weight, and is refused if the weight exceeds the larger of the confirmed volunteer's carry capacity and the order weight they accepted (FR-8.2a) (or the pair's median before confirmation).
 - **Reached check (FR-9.3):** on Reached warehouse or Reached shelter, the API reads the volunteer's last position from the tracker and accepts the tap only within 100 m. The **I'm here** path (DF-3, DF-7) sets `gpsUnverified = true` on the step, so the warehouse or shelter can confirm in person, and writes an audit record.
 - **OTP (FR-5.7):** generated when the volunteer taps Goods delivered. Only a hash is stored on the order, with an expiry and an attempt counter that a regeneration doesn't reset. The plain code goes only to the shelter. Every volunteer-facing endpoint returns an explicit list of fields, never the stored row.
 - **Logs:** every Lambda writes structured JSON logs with `runId`, `orderId` and `userId` where they apply, at entry, exit and each decision branch.
@@ -106,7 +108,7 @@ Everything tunable lives in **SSM Parameter Store** under `/warmlink/<env>/`, wi
 - the Bedrock model ID and region,
 - the priority weights (3, 1, 2), the days-waiting cap (7) and the cost factor (3),
 - the island size limit (40),
-- the radius bands, ping window (30 min), per-round ping cap (10) and quiet hours,
+- the radius bands, per-round weight tolerances (3%, 10%, 15%, 20%) and distance tolerances (10%, 10%, 15%, 15%; FR-8.2a), ping window (30 min), per-round ping cap (10) and quiet hours,
 - the cold-snap thresholds (4 °C, 10 °C / 4.5 °C), the 12 h cooldown, the 48 h maximum snap and the 4 h lead time,
 - the per-category piece-weight ranges,
 - the OTP attempts and expiry.

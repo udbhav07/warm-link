@@ -55,7 +55,7 @@ The most accurate option. Recommended by both reviewers, but the user wanted vis
 - Saving is conditional on Available and Open quantities still being there (a failed order is skipped and the run marked partial). A run lock means only one Agent-1 run saves at a time.
 
 ### Partitioning: delivery islands (chosen over per-state or per-city)
-Each run builds a graph that links a shelter and a warehouse when they have matching stock and volunteer supply.
+Partitioning is its own step (the island-builder Lambda) and finishes before Agent-1 starts; each Agent-1 instance gets only its island. The builder makes a graph that links a shelter and a warehouse when they have matching stock and volunteer supply.
 - Connected components (`networkx`) become islands. This split is exact, because goods can't cross between components.
 - Islands over 40 shelters are split with Louvain (fixed seed).
 - Tiny islands are batched into instances with first-fit-decreasing.
