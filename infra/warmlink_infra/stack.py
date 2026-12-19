@@ -186,6 +186,7 @@ class WarmLinkStack(Stack):
             api.add_routes(path=path, methods=[apigw.HttpMethod.POST], integration=login_routes)
         for path, methods in {
             "/me": [apigw.HttpMethod.GET, apigw.HttpMethod.PATCH],
+            "/me/availability": [apigw.HttpMethod.PATCH],
             "/admin/users": [apigw.HttpMethod.GET, apigw.HttpMethod.POST],
             "/admin/users/{id}/deactivate": [apigw.HttpMethod.POST],
         }.items():
@@ -371,6 +372,19 @@ class WarmLinkStack(Stack):
             actions=["geo:BatchUpdateDevicePosition", "geo:GetDevicePosition"], resources=[tracker.attr_arn],
         ))
         self._can_set_timers(fn)  # a volunteer cancel re-enters the round (FR-8.7)
+
+        # Pickup deadline sweeper (HLD L17, FR-3.8): every :00 and :30 (so 04:30 and 16:30), plus 04:50 and 16:50,
+        # which finish before the 05:00 and 17:00 runs take the lock, so no-shows' pieces are in those runs.
+        sweeper = self._function("DeadlineSweeper", "warmlink.delivery.sweeper.handler", env_name, removal, timeout=Duration.minutes(5))
+        for name in ("Orders", "Bundles", "Requests", "Notifications", "AuditLog"):
+            t[name].grant_read_write_data(sweeper)
+        for sid, minute, hour in (("Half", "0,30", "*"), ("BeforeRuns", "50", "4,16")):
+            scheduler.Schedule(
+                self, f"DeadlineSweep{sid}", schedule_name=f"warmlink-{env_name}-deadline-sweep-{sid.lower()}",
+                description="Expire confirmed orders not picked up by their deadline",
+                schedule=scheduler.ScheduleExpression.cron(minute=minute, hour=hour, time_zone=TimeZone.ASIA_KOLKATA),
+                target=targets.LambdaInvoke(sweeper, retry_attempts=2),
+            )
         get, post = apigw.HttpMethod.GET, apigw.HttpMethod.POST
         steps = ("reached-warehouse", "goods-received", "reached-shelter", "goods-delivered", "otp", "cancel",
                  "volunteer-reached", "goods-given", "otp/regenerate")
