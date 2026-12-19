@@ -52,7 +52,9 @@ def _cancelled(e: ClientError) -> bool:
         return True
     if code == "TransactionCanceledException":
         reasons = [r.get("Code") for r in e.response.get("CancellationReasons") or []]
-        return "ConditionalCheckFailed" in reasons and all(r in ("ConditionalCheckFailed", "None", None) for r in reasons)
+        # TransactionConflict: another write (e.g. the deadline sweeper) hit the order at the same moment
+        moved = ("ConditionalCheckFailed", "TransactionConflict")
+        return any(r in moved for r in reasons) and all(r in (*moved, "None", None) for r in reasons)
     return False
 
 

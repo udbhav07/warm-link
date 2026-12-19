@@ -70,3 +70,19 @@ def test_a_step_that_lands_first_wins(world, mine):
     assert call("POST /trips", vid, body={"orderIds": [o.order_id]})["status"] == 200  # status moved on
     assert sweeper.expire(stale, DEADLINE + timedelta(minutes=1)) is False
     assert order(o.order_id).status == "trip_started"
+
+
+def test_a_fresh_deadline_after_a_re_accept_is_kept(world, mine):
+    o, vid = mine
+    set_deadline(o.order_id)
+    stale = order(o.order_id)
+    set_deadline(o.order_id, DEADLINE + timedelta(hours=3))  # cancelled and re-accepted meanwhile
+    assert sweeper.expire(stale, DEADLINE + timedelta(minutes=1)) is False
+    assert order(o.order_id).status == "confirmed"
+
+
+def test_a_failed_notice_still_counts_as_expired(world, mine, monkeypatch):
+    o, vid = mine
+    set_deadline(o.order_id)
+    monkeypatch.setattr(sweeper, "notify", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("throttled")))
+    assert sweeper.sweep(DEADLINE + timedelta(minutes=1)) == {"expired": 1, "failed": 0}

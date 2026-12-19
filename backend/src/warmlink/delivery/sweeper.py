@@ -39,16 +39,21 @@ def _orders(status: S) -> list[Order]:
 def expire(o: Order, at: datetime) -> bool:
     update = {
         "TableName": db.table("Orders").name, "Key": {"orderId": o.order_id},
-        "UpdateExpression": "SET #s = :x", "ConditionExpression": "#s = :from AND volunteerId = :v",
+        # the deadline too: a cancel and re-accept by the same volunteer meanwhile gives a fresh deadline
+        "UpdateExpression": "SET #s = :x", "ConditionExpression": "#s = :from AND volunteerId = :v AND deadline = :d",
         "ExpressionAttributeNames": {"#s": "status"},
-        "ExpressionAttributeValues": {":x": S.EXPIRED.value, ":from": o.status.value, ":v": o.volunteer_id},
+        "ExpressionAttributeValues": {":x": S.EXPIRED.value, ":from": o.status.value, ":v": o.volunteer_id,
+                                      ":d": o.deadline.isoformat()},
     }
     if not give_back(o, update):
         return False  # a step landed first (Goods given, a cancel): not a no-show
-    audit(o, "system", "no_show", at, to=S.EXPIRED)
-    text = f"Delivery {o.order_id} wasn't picked up by its deadline and was cancelled. Its items go back into the next run."
-    for uid in (o.volunteer_id, o.warehouse_id, o.shelter_id):
-        notify(uid, "order_expired", text, o.order_id, at)
+    try:  # committed: a failed notice must not count the order as failed (it is expired and won't be seen again)
+        audit(o, "system", "no_show", at, to=S.EXPIRED)
+        text = f"Delivery {o.order_id} wasn't picked up by its deadline and was cancelled. Its items go back into the next run."
+        for uid in (o.volunteer_id, o.warehouse_id, o.shelter_id):
+            notify(uid, "order_expired", text, o.order_id, at)
+    except Exception:
+        log.exception(json.dumps({"event": "expire_notice_failed", "orderId": o.order_id}))
     log.info(json.dumps({"event": "order_expired", "orderId": o.order_id, "from": o.status.value}))
     return True
 
