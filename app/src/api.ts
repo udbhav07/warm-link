@@ -30,6 +30,63 @@ export type AdminUser = Me & { status: 'active' | 'deactivated'; state?: string;
 export type Tokens = { kind: 'tokens'; idToken: string; accessToken: string; refreshToken: string; expiresIn: number }
 export type LoginResult = Tokens | { kind: 'new_password_required'; session: string }
 
+export type Category = 'bedsheets' | 'blankets' | 'shirts' | 'pants' | 'sweaters' | 'others'
+export const CATEGORIES: { value: Category; label: string }[] = [
+  { value: 'bedsheets', label: 'Bedsheets' },
+  { value: 'blankets', label: 'Blankets' },
+  { value: 'shirts', label: 'Shirts' },
+  { value: 'pants', label: 'Pants' },
+  { value: 'sweaters', label: 'Sweaters' },
+  { value: 'others', label: 'Others' },
+]
+const CLOTHING_SIZES = [
+  ['kids_s', 'Kids S'], ['kids_m', 'Kids M'], ['kids_l', 'Kids L'],
+  ['adult_s', 'Adult S'], ['adult_m', 'Adult M'], ['adult_l', 'Adult L'], ['adult_xl', 'Adult XL'], ['adult_xxl', 'Adult XXL'],
+] as const
+const BEDDING_SIZES = [['single', 'Single'], ['double', 'Double']] as const
+/** FR-4.2. Others has free-text sizes, so it has no list. */
+export function sizesFor(category: Category): readonly (readonly [string, string])[] | null {
+  if (category === 'others') return null
+  return category === 'bedsheets' || category === 'blankets' ? BEDDING_SIZES : CLOTHING_SIZES
+}
+export function sizeLabel(size: string): string {
+  return [...CLOTHING_SIZES, ...BEDDING_SIZES].find(([v]) => v === size)?.[1] ?? size
+}
+export function itemLabel(x: { category: Category; size: string; otherDescription?: string; type?: string }): string {
+  const name = x.category === 'others' ? x.otherDescription : CATEGORIES.find((c) => c.value === x.category)?.label
+  return [name, sizeLabel(x.size), x.type].filter(Boolean).join(' · ')
+}
+
+export type SizeChoice = { category: Category; size: string; otherDescription?: string }
+export const emptyItem = (): SizeChoice => ({ category: 'blankets', size: 'single' })
+export type Bundle = SizeChoice & {
+  warehouseId: string
+  bundleId: string
+  type?: string
+  count: number
+  availableCount: number
+  reservedCount: number
+  handedOverCount: number
+  unresolvedCount: number
+  deliveredCount: number
+  lostCount: number
+  pieceWeightKg: number
+  createdAt: string
+}
+export type BundleInput = SizeChoice & { type?: string; count: number }
+export type TypePreference = { type: string; qty: number }
+export type RequestLine = SizeChoice & { lineNo: number; qty: number; openQty: number; urgency: number; typePreference?: TypePreference }
+export type ShelterRequest = {
+  requestId: string
+  instructions: string
+  lines: RequestLine[]
+  status: 'open' | 'partly_fulfilled' | 'fulfilled' | 'cancelled'
+  readFlagged?: boolean
+  createdAt: string
+}
+export type RequestLineInput = SizeChoice & { qty: number }
+export type Correction = { lineNo: number; urgency: number; typePreference?: TypePreference }
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -111,6 +168,16 @@ export const api = {
   listUsers: (role?: Role) => call<{ users: AdminUser[] }>('GET', '/admin/users' + (role ? `?role=${role}` : '')),
   createAccount: (body: object) => call<AdminUser>('POST', '/admin/users', body),
   deactivate: (id: string) => call<AdminUser>('POST', `/admin/users/${encodeURIComponent(id)}/deactivate`),
+
+  listBundles: () => call<{ bundles: Bundle[] }>('GET', '/bundles'),
+  addBundle: (b: BundleInput) => call<Bundle>('POST', '/bundles', b),
+  editBundle: (id: string, b: BundleInput) => call<Bundle>('PATCH', `/bundles/${id}`, b),
+  deleteBundle: (id: string) => call<null>('DELETE', `/bundles/${id}`),
+
+  listRequests: () => call<{ requests: ShelterRequest[] }>('GET', '/requests'),
+  addRequest: (instructions: string, lines: RequestLineInput[]) => call<ShelterRequest>('POST', '/requests', { instructions, lines }),
+  correctRequest: (id: string, corrections: Correction[]) => call<ShelterRequest>('PATCH', `/requests/${id}`, { corrections }),
+  cancelRequest: (id: string) => call<ShelterRequest>('POST', `/requests/${id}/cancel`),
 
   signUp: (name: string, email: string, phone: string, password: string) =>
     cognito('SignUp', {

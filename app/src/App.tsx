@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, hasSession, signOut, type Me } from './api'
 import { AdminHome } from './screens/AdminHome'
 import { Login, Signup } from './screens/Auth'
+import { ShelterHome } from './screens/ShelterHome'
 import { VolunteerProfileForm } from './screens/VolunteerProfileForm'
+import { WarehouseHome } from './screens/WarehouseHome'
 
 type View = { kind: 'loading' } | { kind: 'login' } | { kind: 'signup' } | { kind: 'home'; me: Me } | { kind: 'error'; message: string }
 
@@ -69,16 +71,8 @@ function Home(props: { me: Me; onChange: (me: Me) => void }) {
       // New volunteers finish their §3.1 fields before anything else.
       return <VolunteerProfileForm me={me} onSaved={props.onChange} />
     case 'warehouse':
-      return <Placeholder text="Bundles and packing come next (build step 2)." />
+      return <WarehouseHome />
     case 'shelter':
-      return <Placeholder text="Requests come next (build step 2)." />
+      return <ShelterHome />
   }
-}
-
-function Placeholder(props: { text: string }) {
-  return (
-    <div className="card">
-      <p>{props.text}</p>
-    </div>
-  )
 }
