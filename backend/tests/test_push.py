@@ -82,3 +82,8 @@ def test_a_deactivated_account_gets_no_push(app_arn):
     db.table("Users").update_item(Key={"userId": v}, UpdateExpression="SET #s = :d",
                                   ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":d": "deactivated"})
     assert push.send(v, "hello") == 0
+
+
+def test_a_push_problem_never_reaches_the_caller(app_arn, monkeypatch):
+    monkeypatch.setattr(push.db, "table", lambda name: (_ for _ in ()).throw(RuntimeError("throttled")))
+    assert push.send("anyone", "hello") == 0

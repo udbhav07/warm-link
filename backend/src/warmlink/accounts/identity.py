@@ -63,7 +63,9 @@ def save_profile(user: User, old_phone: str) -> None:
     name = db.table("Users").name
     # Only over an active row: an admin deactivation that lands first must not be written back as active. And the
     # Available toggle (its own endpoint) must still be what this save copied, or the save would undo it.
-    cond, values = "#s = :active", {":active": UserStatus.ACTIVE.value}
+    # The device list too: a phone registering meanwhile must not be dropped by this full-row write.
+    cond = "#s = :active AND (attribute_not_exists(deviceEndpointArns) OR deviceEndpointArns = :arns)"
+    values = {":active": UserStatus.ACTIVE.value, ":arns": user.device_endpoint_arns}
     if user.volunteer:
         cond += " AND (attribute_not_exists(volunteer) OR volunteer.available = :seen)"
         values[":seen"] = user.volunteer.available

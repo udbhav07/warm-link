@@ -7,7 +7,10 @@ import json
 import logging
 import os
 
+from functools import cache
+
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from warmlink.shared import db
@@ -15,8 +18,10 @@ from warmlink.shared import db
 log = logging.getLogger()
 
 
+@cache
 def _sns():
-    return boto3.client("sns")
+    # Short timeouts: a slow SNS must not stall the accept processor (30 s) or Agent-2's ping loop.
+    return boto3.client("sns", config=Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 2, "mode": "standard"}))
 
 
 MAX_DEVICES = 5  # an account's phones; the oldest drops off, so one user can't make every notice fan out without end
@@ -51,6 +56,14 @@ def register(user_id: str, token: str) -> str:
 
 
 def send(user_id: str, text: str, data: dict[str, str] | None = None) -> int:
+    try:  # callers have already committed their write; a push problem must never surface to them
+        return _send(user_id, text, data)
+    except Exception:
+        log.warning("push to %s failed", user_id, exc_info=True)
+        return 0
+
+
+def _send(user_id: str, text: str, data: dict[str, str] | None) -> int:
     item = db.table("Users").get_item(Key={"userId": user_id}, ProjectionExpression="deviceEndpointArns, #s",
                                       ExpressionAttributeNames={"#s": "status"}).get("Item") or {}
     if item.get("status") != "active":
