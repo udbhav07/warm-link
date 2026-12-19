@@ -65,9 +65,15 @@ def _enter(o: Order, round_: int, at: datetime, *, expect_started: datetime | No
         raise
 
 
-def _ping(o: Order, round_: int, at: datetime) -> int:
-    places = {pid: User.model_validate(db.from_ddb(db.table("Users").get_item(Key={"userId": pid})["Item"]))
-              for pid in (o.warehouse_id, o.shelter_id)}
+def _places(o: Order) -> dict[str, User] | None:
+    items = {pid: db.table("Users").get_item(Key={"userId": pid}).get("Item") for pid in (o.warehouse_id, o.shelter_id)}
+    if not all(items.values()):
+        log.error(json.dumps({"event": "order_place_missing", "orderId": o.order_id}))  # as Agent-2: skip, never ping
+        return None
+    return {pid: User.model_validate(db.from_ddb(i)) for pid, i in items.items()}
+
+
+def _ping(o: Order, places: dict[str, User], round_: int, at: datetime) -> int:
     chosen = agent2.choose(o, places, agent2.volunteers(), round_, at, agent2.already_pinged(o.order_id))
     sent = agent2.send_pings(o, chosen, round_, at)
     log.info(json.dumps({"event": "round_started", "orderId": o.order_id, "round": round_, "pings": sent}))
@@ -79,11 +85,15 @@ def close(order_id: str, round_: int, started_at: datetime | None, at: datetime)
     o = _load(order_id)
     if not _waiting(o, round_) or o.round_started_at is None or o.round_started_at != started_at:
         return "noop"  # taken, moved on, or a timer from an older entry of this round
-    if round_ >= LAST_ROUND or _late(at):
-        return unassign(o, at, "after_round_4" if round_ >= LAST_ROUND else "quiet_hours")
+    # A late close (the sweep at 06:00) is judged at the time the round was due too, so FR-8.6 still applies.
+    if round_ >= LAST_ROUND or _late(at) or _late(started_at + timers.window()):
+        return unassign(o, at, "after_round_4" if round_ >= LAST_ROUND else "quiet_hours", expect_started=started_at)
+    places = _places(o)
+    if places is None:
+        return "place_missing"
     if not _enter(o, round_ + 1, at, expect_started=started_at):
         return "noop"
-    _ping(o, round_ + 1, at)
+    _ping(o, places, round_ + 1, at)
     return f"round_{round_ + 1}"
 
 
@@ -92,10 +102,13 @@ def reenter(order_id: str, round_: int, at: datetime) -> str:
     if not _waiting(o, round_) or o.round_started_at is not None:
         return "noop"  # a duplicate, or already re-entered
     if _late(at):
-        return unassign(o, at, "quiet_hours")
+        return unassign(o, at, "quiet_hours", expect_started=None)
+    places = _places(o)
+    if places is None:
+        return "place_missing"
     if not _enter(o, round_, at, expect_started=None):
         return "noop"
-    _ping(o, round_, at)
+    _ping(o, places, round_, at)
     return f"round_{round_}"
 
 
@@ -120,7 +133,8 @@ def _release(request: Request, give: dict[int, int]) -> dict | None:
     }}
 
 
-def unassign(o: Order, at: datetime, why: str) -> str:
+def unassign(o: Order, at: datetime, why: str, *, expect_started: datetime | None) -> str:
+    """Only from the round entry the caller read: a cancel in between (roundStartedAt removed) must re-enter instead."""
     give: dict[str, dict[int, int]] = {}
     for line in o.lines:
         give.setdefault(line.request_id, {})
@@ -129,11 +143,14 @@ def unassign(o: Order, at: datetime, why: str) -> str:
         order_update = {"Update": {
             "TableName": db.table("Orders").name, "Key": {"orderId": o.order_id},
             "UpdateExpression": "SET #s = :u, unassignedReason = :why REMOVE roundStartedAt",
-            "ConditionExpression": "#s = :w AND attribute_not_exists(volunteerId) AND #r = :cur",
+            "ConditionExpression": "#s = :w AND attribute_not_exists(volunteerId) AND #r = :cur AND "
+                                   + ("roundStartedAt = :old" if expect_started else "attribute_not_exists(roundStartedAt)"),
             "ExpressionAttributeNames": {"#s": "status", "#r": "round"},
-            "ExpressionAttributeValues": {":u": S.UNASSIGNED.value, ":w": S.AWAITING_VOLUNTEER.value, ":why": why, ":cur": o.round},
+            "ExpressionAttributeValues": {":u": S.UNASSIGNED.value, ":w": S.AWAITING_VOLUNTEER.value, ":why": why, ":cur": o.round,
+                                          **({":old": expect_started.isoformat()} if expect_started else {})},
         }}
-        items = [order_update, *move_stock(o, "reservedCount", "availableCount")]
+        stock = move_stock(o, "reservedCount", "availableCount")
+        items = [order_update, *stock]
         for rid, lines in sorted(give.items()):
             item = db.table("Requests").get_item(Key={"shelterId": o.shelter_id, "requestId": rid}, ConsistentRead=True).get("Item")
             if item and (u := _release(Request.model_validate(db.from_ddb(item)), lines)):
@@ -147,8 +164,10 @@ def unassign(o: Order, at: datetime, why: str) -> str:
             reasons = [r.get("Code") for r in e.response.get("CancellationReasons") or []]
             if reasons and reasons[0] == "ConditionalCheckFailed":
                 return "noop"  # a volunteer took it, or another trigger gave it up first
+            if "ConditionalCheckFailed" in reasons[1:1 + len(stock)]:
+                raise RuntimeError(f"{o.order_id}: a bundle no longer holds the reserved pieces") from e
             if "ConditionalCheckFailed" not in reasons:
-                raise
+                raise  # throttling and the like: the timer or sweep tries again
     else:
         raise RuntimeError(f"could not release {o.order_id}: requests kept changing")
     log.info(json.dumps({"event": "order_unassigned", "orderId": o.order_id, "why": why}))
@@ -170,10 +189,16 @@ def sweep(at: datetime) -> dict:
     done = {"closed": 0, "reentered": 0}
     for item in items:
         o = Order.model_validate(db.from_ddb(item))
-        if o.round_started_at and o.round_started_at + timers.window() + STUCK_AFTER < at:
-            done["closed"] += close(o.order_id, o.round or 1, o.round_started_at, at) != "noop"
-        elif o.round_started_at is None and o.created_at + timedelta(minutes=30) < at:
-            done["reentered"] += reenter(o.order_id, o.round or 1, at) != "noop"
+        try:  # one bad order must not stop the rest
+            if o.round_started_at and o.round_started_at + timers.window() + STUCK_AFTER < at:
+                done["closed"] += close(o.order_id, o.round or 1, o.round_started_at, at) != "noop"
+            elif o.round_started_at is None and o.created_at + timedelta(minutes=30) < at:
+                # shortcut: a cancel's time isn't stored, so a lost re-entry timer from quiet hours re-pings at 06:00
+                # instead of being given up (FR-8.6); store cancelledAt if that matters.
+                done["reentered"] += reenter(o.order_id, o.round or 1, at) != "noop"
+        except Exception:
+            done["failed"] = done.get("failed", 0) + 1
+            log.exception(json.dumps({"event": "sweep_order_failed", "orderId": o.order_id}))
     return done
 
 

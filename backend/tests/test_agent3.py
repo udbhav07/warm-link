@@ -117,3 +117,50 @@ def test_the_sweep_closes_rounds_whose_timer_never_fired(run_id):
     done = agent3.sweep(AT + WINDOW + agent3.STUCK_AFTER + timedelta(minutes=1))
     assert done["closed"] >= 1 and order(o.order_id).round == 2
     assert agent3.sweep(AT.replace(hour=22, minute=30)) == {"skipped": "quiet_hours"}
+
+
+def test_giving_up_restores_the_exact_request_quantities(run_id):
+    o = started(run_id)[0]
+    rid = o.lines[0].request_id
+    get = lambda: Request.model_validate(db.from_ddb(db.table("Requests").get_item(Key={"shelterId": o.shelter_id, "requestId": rid})["Item"]))
+    before = {x.line_no: x.open_qty for x in get().lines}
+    agent3.unassign(order(o.order_id), AT, "after_round_4", expect_started=AT)
+    give = {}
+    for x in o.lines:
+        if x.request_id == rid:
+            give[x.line_no] = give.get(x.line_no, 0) + x.qty
+    after = get()
+    assert {x.line_no: x.open_qty for x in after.lines} == {n: before[n] + give.get(n, 0) for n in before}
+    full = all(x.open_qty == x.qty for x in after.lines)
+    assert after.status == ("open" if full else "partly_fulfilled")
+
+
+def test_a_cancel_during_a_close_keeps_the_re_entry(run_id):
+    o = started(run_id)[0]
+    confirm(o, "V-race")
+    delivery.volunteer_cancel(order(o.order_id), "race", AT)  # roundStartedAt removed, re-entry queued
+    assert agent3.unassign(o, AT + WINDOW, "after_round_4", expect_started=AT) == "noop"  # close read the old entry
+    assert order(o.order_id).status == "awaiting_volunteer"
+
+
+def test_the_sweep_goes_on_past_a_bad_order(run_id, monkeypatch):
+    first, *rest = started(run_id)
+    real = agent3.close
+    monkeypatch.setattr(agent3, "close", lambda oid, *a: (_ for _ in ()).throw(RuntimeError("boom")) if oid == first.order_id else real(oid, *a))
+    done = agent3.sweep(AT + WINDOW + agent3.STUCK_AFTER + timedelta(minutes=1))
+    assert done["failed"] == 1 and done["closed"] >= 1
+
+
+def test_a_round_due_in_quiet_hours_is_given_up_even_when_swept_at_six(run_id):
+    o = started(run_id)[0]
+    due_at_night = AT.replace(hour=21, minute=50)
+    db.table("Orders").update_item(Key={"orderId": o.order_id}, UpdateExpression="SET roundStartedAt = :t",
+                                   ExpressionAttributeValues={":t": due_at_night.isoformat()})
+    agent3.sweep(AT + timedelta(days=1))  # 06:00 next day
+    assert order(o.order_id).unassigned_reason == "quiet_hours"
+
+
+def test_the_handler_reads_the_timer_payload(run_id, monkeypatch):
+    o = started(run_id)[0]
+    monkeypatch.setattr(agent3, "_now", lambda: AT + WINDOW)
+    assert agent3.handler({"action": "close", "orderId": o.order_id, "round": 1, "startedAt": AT.isoformat()}, None) == "round_2"
