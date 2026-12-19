@@ -32,19 +32,19 @@ Items under "Open questions" need a decision before build.
 
 **FR-2.1** There are four roles: Admin, Volunteer, Warehouse, Shelter.
 
-**FR-2.2** One shared login page and one shared signup page serve all roles. Signup asks the user to pick a role, then shows the fields for that role.
+**FR-2.2** One shared login page serves all roles. The public signup page is for **Volunteers only** and shows the volunteer fields (§3.1).
 
-**FR-2.3** Admin accounts cannot be created from the public signup page. The root admin email, udbhavsai.k@gmail.com, is fixed in the code: when that email signs up and verifies its code, the account becomes Admin whatever role was picked. The root admin can never be deactivated or lose the Admin role. Other admins are added only by an existing Admin (FR-6.7).
+**FR-2.3** Warehouse, Shelter and Admin accounts cannot be created from the public signup page. Only an Admin creates them (FR-6.1, FR-6.7). The root admin email, udbhavsai.k@gmail.com, is fixed in the code: when that email signs up and verifies its code, the account becomes Admin instead of Volunteer. The root admin can never be deactivated or lose the Admin role. Other admins are added only by an existing Admin (FR-6.7).
 
 **FR-2.4** Login is by email or phone number, plus password. The server resolves a phone number to its account, because phones are not verified in v1. The email is never sent back to the app, and every failed login (unknown phone, unknown email, wrong password) gets the same error, so the login can't be used to find accounts.
 
-**FR-2.4a** Email is mandatory for every role. Signup sends a one-time code to the email, and the account can't be used until that code is entered. This is the v1 safety check on who signs up. Phone verification stays v2. An email or phone number is claimed (made unique) only when the code is entered, so an unverified signup can't block the real owner. Unverified signups are deleted after 24 h.
+**FR-2.4a** Email is mandatory for every role. Volunteer signup sends a one-time code to the email, and the account can't be used until that code is entered. An account created by an Admin gets a temporary password by email, and the user must set their own password at first login, which proves the email. This is the v1 safety check on who signs up. Phone verification stays v2. An email or phone number is claimed (made unique) only when the code is entered, so an unverified signup can't block the real owner. Unverified signups are deleted after 24 h.
 
 **FR-2.5** Phone number is mandatory for every role, since the call buttons depend on it.
 
-**FR-2.6** **[proposed]** Warehouse and Shelter accounts start in "Pending approval" and cannot take part in allocation until an Admin approves them. Volunteers are active straight after signup.
+**FR-2.6** Volunteers are active straight after verifying their email. Warehouse, Shelter and Admin accounts created by an Admin are active once the user sets their own password at first login.
 
-**FR-2.7** A user can view and edit their own profile after signup. Changes apply from the next agent run.
+**FR-2.7** A user can view and edit their own profile after signup (or first login, for accounts created by an Admin). Changes apply from the next agent run.
 
 ---
 
@@ -83,9 +83,9 @@ Items under "Open questions" need a decision before build.
 
 **FR-3.2** A ping shows the warehouse area, the shelter area, both distances, the order weight, the piece count and the response deadline. It has **Accept** and **Dismiss** buttons.
 
-**FR-3.3** A ping expires 30 minutes after it is sent. No answer counts as Dismiss.
+**FR-3.3** A ping is stored on the volunteer's phone for 15 minutes after it is sent, then it disappears and can no longer be accepted. No answer counts as Dismiss. Each round's window is the same 15 minutes, so all four rounds take at most 1 hour.
 
-**FR-3.4** Several volunteers can be pinged for the same order. After Accept, the volunteer sees "Waiting for confirmation". Only one volunteer is confirmed: the first accept wins, even when two or more accept at the same moment. Every other volunteer who accepted sees "Another volunteer has taken this order, thanks". The winner is chosen as in Q7 (§12).
+**FR-3.4** Several volunteers can be pinged for the same order. After Accept, the volunteer sees a loading screen, "Waiting for confirmation". While it shows, the system checks whether the order has already been given to someone else. Accepts for the same order go through a queue one at a time, so one order can never be given to two volunteers. Only one volunteer is confirmed: the first accept wins, even when two or more accept at the same moment. After the loading screen, the winner sees "Confirmed", and every other volunteer who accepted sees "Another volunteer has taken this order, thanks". The winner is chosen as in Q7 (§12).
 
 **FR-3.4a** A volunteer can hold several confirmed orders at once, since orders may be confirmed well before the actual delivery. The **My orders** page lists every confirmed order with its warehouse, shelter, weight and status.
 
@@ -128,9 +128,9 @@ At its deadline, an order not yet handed over is cancelled automatically, unless
 
 ## 4. Warehouse
 
-### 4.1 Signup fields
+### 4.1 Account fields (entered by Admin)
 
-Warehouse name, manager name, phone, password, state, city/district, and an address with a map-picked point. **[proposed]** Opening hours are a next-version feature.
+Warehouse name, manager name, phone, email, state, city/district, and an address with a map-picked point. **[proposed]** Opening hours are a next-version feature.
 
 ### 4.2 Inventory
 
@@ -179,9 +179,9 @@ When the bundle is saved, Bedrock estimates the weight of one piece from its cat
 
 ## 5. Shelter
 
-### 5.1 Signup fields
+### 5.1 Account fields (entered by Admin)
 
-Shelter name, contact person, phone, password, state, city/district, address with a map-picked point. **[proposed]** Also the approximate number of people housed, which Agent-1 uses to weigh fairness.
+Shelter name, contact person, phone, email, state, city/district, address with a map-picked point. **[proposed]** Also the approximate number of people housed, which Agent-1 uses to weigh fairness.
 
 ### 5.2 Requests
 
@@ -211,7 +211,7 @@ Shelter name, contact person, phone, password, state, city/district, address wit
 
 All agreed:
 
-**FR-6.1** Approve or reject Warehouse and Shelter signups.
+**FR-6.1** Create Warehouse and Shelter accounts with their fields (§4.1, §5.1). There is no public signup for them.
 
 **FR-6.2** View every user, request, order and delivery, with filters.
 
@@ -223,7 +223,7 @@ All agreed:
 
 **FR-6.6** Deactivate a user.
 
-**FR-6.7** Make another user an Admin. The person first signs up and verifies their email as usual; an Admin then enters that email and confirms. Their old role ends (they leave allocation and volunteer pings). An Admin other than the root admin (FR-2.3) can be removed by deactivating them (FR-6.6).
+**FR-6.7** Create an Admin account (name, phone, email). An Admin other than the root admin (FR-2.3) can be removed by deactivating them (FR-6.6).
 
 ---
 
@@ -288,7 +288,7 @@ Only errors in the AI's warehouse picks go back to the agent, with the list of e
 Both thresholds are configurable. On a cold snap:
 - every open Blankets and Sweaters line at that district's shelters, including lines opened during the snap, gets urgency +2 (capped at 5) while the snap is active. The boost is added when Agent-1 reads the lines and is never stored on them,
 - the snap ends at the first 3-hourly check where neither condition holds, or after **48 h** at most, whichever comes first, and the boost stops applying,
-- an extra Agent-1 run, followed straight away by Agent-2 pings, starts only outside quiet hours (from 6 AM) and only when at least **4 h** remain before both the next scheduled run and 10 PM. With the defaults, that's 6 AM to 1 PM. (The rule also allows 5 PM to 6 PM, but the checks run at 00:00, 03:00 … 21:00 IST, so none lands there. An evening snap is picked up by the 5 PM run, which already applies the boost.) The 4 h covers 2 h of rounds and leaves about 1.5 h for a Round-4 volunteer to reach the warehouse before the 4:30 PM deadline (FR-3.8). At other times no extra run starts, and the next scheduled run uses the boost,
+- an extra Agent-1 run, followed straight away by Agent-2 pings, starts only outside quiet hours (from 6 AM) and only when at least **4 h** remain before both the next scheduled run and 10 PM. With the defaults, that's 6 AM to 1 PM. (The rule also allows 5 PM to 6 PM, but the checks run at 00:00, 03:00 … 21:00 IST, so none lands there. An evening snap is picked up by the 5 PM run, which already applies the boost.) The 4 h covers 1 h of rounds and leaves about 2.5 h for a Round-4 volunteer to reach the warehouse before the 4:30 PM deadline (FR-3.8). At other times no extra run starts, and the next scheduled run uses the boost,
 - the extra run covers only the islands that contain that district's shelters, not the whole system,
 - a snap ended by the 48 h cap can't start again until a check where neither condition holds,
 - a run delayed by the run lock (FR-7.3c) checks this window again before it starts, and is skipped if the window has closed,
@@ -397,10 +397,10 @@ Grouping orders into one trip (FR-3.4b) still uses the plain capacity, because t
 ## 12. Decisions
 
 - **Q2. ID per bundle.** One Bundle ID per bundle of goods with the same category, size and type, with a piece count (FR-4.1, FR-4.5).
-- **Q4. Ping window** is 30 minutes (FR-3.3).
+- **Q4. Ping window** is 15 minutes (FR-3.3).
 - **Q5. Pack notification** goes to warehouses after both Agent-1 runs, as its own notification, not a ping (FR-4.7).
 - **Q6. Admin scope** in §6 is agreed.
-- **Q7. One winner:** a conditional write sets the order's volunteer only if it is still empty. The Accept request carries the ping ID, so a retried Accept from the winner returns "confirmed" again (FR-3.4).
+- **Q7. One winner:** accepts for one order are queued and handled one at a time, and a conditional write sets the order's volunteer only if it is still empty. The Accept request carries the ping ID, so a retried Accept from the winner returns "confirmed" again (FR-3.4).
 - **Q8. Pickup deadline** is 30 minutes before the next scheduled run, after which the order goes back to inventory (FR-3.8).
 
 ## 13. Open questions
