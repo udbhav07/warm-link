@@ -38,7 +38,7 @@ Items under "Open questions" need a decision before build.
 
 **FR-2.4** Login is by email or phone number, plus password. The server resolves a phone number to its account, because phones are not verified in v1. The email is never sent back to the app, and every failed login (unknown phone, unknown email, wrong password) gets the same error, so the login can't be used to find accounts.
 
-**FR-2.4a** Email is mandatory for every role. Volunteer signup sends a one-time code to the email, and the account can't be used until that code is entered. An account created by an Admin gets a temporary password by email, and the user must set their own password at first login, which proves the email. This is the v1 safety check on who signs up. Phone verification stays v2. An email or phone number is claimed (made unique) only when the code is entered, so an unverified signup can't block the real owner. Unverified signups are deleted after 24 h.
+**FR-2.4a** Email is mandatory for every role. Volunteer signup sends a one-time code to the email, and the account can't be used until that code is entered. An account created by an Admin gets a temporary password by email, and the user must set their own password at first login, which proves the email. This is the v1 safety check on who signs up. Phone verification stays v2. A volunteer's email and phone are claimed (made unique) only when the code is entered, so an unverified signup can't block the real owner; unverified signups are deleted after 24 h. An Admin-created account claims them when the Admin creates it.
 
 **FR-2.5** Phone number is mandatory for every role, since the call buttons depend on it.
 

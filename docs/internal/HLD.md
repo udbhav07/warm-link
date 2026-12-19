@@ -32,6 +32,10 @@ flowchart LR
 
 Every Lambda carries its number from the inventory in §2.2. Solid arrows are calls or messages; dotted arrows are asynchronous invokes or manual triggers. DynamoDB and SSM edges are not drawn: every Lambda except L1 reads and writes DynamoDB, and every Lambda reads its settings from SSM.
 
+Split in two so it stays readable: **2.1a** is what happens when someone uses the app, **2.1b** is everything that runs on a schedule or a queue. Both use the Lambda numbers from §2.2.
+
+**2.1a Requests from the app**
+
 ```mermaid
 flowchart LR
     subgraph CLIENT["Clients"]
@@ -39,10 +43,8 @@ flowchart LR
         WEB["Web app<br/>S3 + CloudFront"]
     end
 
-    subgraph EDGE["Auth and API"]
-        COG["Cognito user pool<br/>custom:role"]
-        APIGW["API Gateway<br/>HTTP API, JWT authorizer"]
-    end
+    COG["Cognito user pool<br/>custom:role"]
+    APIGW["API Gateway<br/>HTTP API, JWT authorizer"]
 
     subgraph TRIG["Cognito triggers"]
         L1["L1 pre-signup"]
@@ -64,12 +66,45 @@ flowchart LR
         L11["L11 weight estimator"]
     end
 
+    BR["Bedrock"]
+    LOC["Location tracker"]
+    DDB[("DynamoDB")]
+    QX[["accepts FIFO"]]
+    L21["L21 accept processor"]
+    BUS(["EventBridge bus"])
+
+    APP --> APIGW
+    WEB --> APIGW
+    APP -->|"volunteer signup"| COG
+    COG --> L1
+    COG --> L2
+    APIGW --> L3 & L4 & L5 & L6 & L7 & L8 & L9
+    L3 -->|"AdminInitiateAuth,<br/>new-password challenge"| COG
+    L4 -->|"AdminCreateUser"| COG
+    L7 -.->|"request saved"| L10
+    L6 -.->|"bundle saved"| L11
+    L10 --> BR
+    L11 --> BR
+    L9 --> LOC
+    L5 -->|"accept, grouped by order"| QX --> L21
+    L4 & L5 & L6 & L7 & L8 & L21 --> DDB
+    L5 & L6 & L7 & L8 & L21 -->|"status changed"| BUS
+```
+
+**2.1b Scheduled and queued work**
+
+```mermaid
+flowchart TB
+    SCH(["EventBridge Scheduler<br/>crons + one-off timers"])
+
     subgraph ALLOC["Allocation"]
         L12["L12 island builder"]
-        L13["L13 Agent-1 instance x N"]
+        QA[["allocation"]]
+        L13["L13 Agent-1 x N"]
     end
 
     subgraph MATCH["Volunteer matching"]
+        QR[["round1"]]
         L14["L14 Agent-2<br/>Round 1"]
         L15["L15 Agent-3<br/>Rounds 2 to 4"]
     end
@@ -81,65 +116,32 @@ flowchart LR
         L20["L20 unconfirmed-user cleanup"]
     end
 
-    L21["L21 accept processor"]
-
-    subgraph QUEUES["SQS, each with a DLQ"]
-        QA[["allocation"]]
-        QX[["accepts FIFO"]]
-        QR[["round1"]]
+    subgraph NOTIFY["Notifications"]
         QP[["pings"]]
+        BUS(["EventBridge bus"])
         QN[["notifications"]]
+        L19["L19 notifier"]
     end
 
-    SCH(["EventBridge Scheduler<br/>crons + one-off timers"])
-    BUS(["EventBridge bus<br/>delivery.status.changed"])
-    L19["L19 notifier"]
-
-    subgraph DATA["Data"]
-        DDB[("DynamoDB<br/>10 tables")]
-        SSM[("SSM Parameter Store")]
-    end
-
-    subgraph EXT["Managed and external services"]
-        BR["Bedrock"]
-        LOC["Location tracker"]
-        SNS["SNS to FCM"]
-        OM["Open-Meteo"]
-    end
-
-    APP --> APIGW
-    WEB --> APIGW
-    APP -->|"volunteer signup"| COG
-    COG --> L1
-    COG --> L2
-    APIGW --> L3 & L4 & L5 & L6 & L7 & L8 & L9
-    L3 -->|"AdminInitiateAuth"| COG
-    L4 -->|"AdminCreateUser"| COG
-
-    L7 -.->|"request saved"| L10
-    L6 -.->|"bundle saved"| L11
-    L10 --> BR
-    L11 --> BR
-    L9 --> LOC
+    L8["L8 admin"]
+    L5["L5 volunteer"]
+    BR["Bedrock"]
+    OM["Open-Meteo"]
+    SNS["SNS to FCM"]
+    COG["Cognito"]
 
     SCH -->|"05:00 and 17:00"| L12
-    L16 -->|"cold-snap extra run"| L12
     L8 -.->|"run now"| L12
-    L12 -->|"1 message per instance"| QA
-    QA --> L13
+    L16 -->|"cold-snap extra run"| L12
+    L12 -->|"1 message per instance"| QA --> L13
     L13 --> BR
-    L13 -->|"last instance ends"| QR
-    QR --> L14
-
-    L14 -->|"pings"| QP
+    L13 -->|"last instance ends"| QR --> L14
     L14 -->|"Round 1 timer, or 06:00 re-send"| SCH
     SCH -->|"round timer fires"| L15
     SCH -->|"06:00 re-send"| QR
-    L15 -->|"pings"| QP
     L15 -->|"next round timer"| SCH
     L5 -->|"volunteer cancel: new timer"| SCH
-    L5 -->|"accept, grouped by order"| QX
-    QX --> L21
+    L14 & L15 --> QP
 
     SCH -->|"every 3 h"| L16
     L16 --> OM
@@ -150,7 +152,7 @@ flowchart LR
     L18 -->|"run never matched"| QR
     L20 --> COG
 
-    L5 & L6 & L7 & L8 & L15 & L17 & L21 -->|"status changed"| BUS
+    L15 & L17 -->|"status changed"| BUS
     BUS --> QN
     QP --> L19
     QN --> L19
@@ -165,7 +167,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | L1 | pre-signup | Accounts | Cognito, on public signup | Rejects any role except volunteer | no |
 | L2 | post-confirmation | Accounts | Cognito, after the email code | Sets `custom:role` (volunteer, or admin for the root email), Users row, uniqueness items | no |
-| L3 | login | Accounts | `POST /login` | Cognito `AdminInitiateAuth`; never returns the email | no |
+| L3 | login | Accounts | `POST /login`, `POST /login/new-password` | Cognito `AdminInitiateAuth`, and `AdminRespondToAuthChallenge` for an Admin-created user's first login; never returns the email | no |
 | L4 | accounts | Accounts | `/me`, `/devices`, `/notifications`, `/admin/users` | Profile, push tokens, `AdminCreateUser` for Warehouse, Shelter and Admin | no |
 | L5 | volunteer | Matching, Delivery | `/me/availability`, `/pings`, `/trips`, volunteer steps under `/orders/{id}/` | Accept into the `accepts` queue, accept status, delivery steps, cancel (new round timer), OTP check | no |
 | L6 | warehouse | Inventory, Delivery | `/bundles`, `/warehouse/orders`, warehouse steps, swap | Bundles, async invoke of L11, Goods given, Goods returned | no |
@@ -261,6 +263,11 @@ sequenceDiagram
     App->>L3: POST /login
     L3->>DB: resolve phone to user
     L3->>Cog: AdminInitiateAuth
+    alt Admin-created account, first login
+        L3-->>App: new-password challenge session (no tokens)
+        App->>L3: POST /login/new-password
+        L3->>Cog: AdminRespondToAuthChallenge
+    end
     L3-->>App: tokens only, same error for every failure
 ```
 
@@ -360,7 +367,7 @@ flowchart TD
     PAST -->|"no"| F
     R1 --> F
 
-    subgraph FILTER["Code filter, before the agent sees the list"]
+    subgraph FILTER["Code filter"]
         F["Remove volunteers with Available off"] --> F2["Remove volunteers with no trips left<br/>Round 4: one extra trip allowed"]
         F2 --> F3["Keep: in the round's band, within own limits<br/>+ round's weight and distance allowance,<br/>never pinged for this order"]
     end
@@ -551,7 +558,8 @@ All endpoints except volunteer signup and login need a Cognito JWT. The server r
 | Method and path | Purpose | FR |
 |---|---|---|
 | Cognito `SignUp` / `ConfirmSignUp` (from the app) | Volunteer signup only, verify the email code | FR-2.2, FR-2.4a |
-| `POST /login` | Phone or email plus password to tokens; one error for every failure | FR-2.4 |
+| `POST /login` | Phone or email plus password to tokens (an Admin-created user's first login gets a new-password challenge instead); one error for every failure | FR-2.4 |
+| `POST /login/new-password` | Set own password at first login, then tokens | FR-2.4a |
 | `GET /me`, `PATCH /me` | View and edit own profile | FR-2.7 |
 | `POST /devices` | Register a push token | FR-9.4 |
 | `GET /notifications` | In-app notifications | FR-9.4 |
