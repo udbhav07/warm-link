@@ -117,6 +117,7 @@ export type PlaceOrder = {
   warehouse?: Party
   shelter?: Party
   gpsUnverified: boolean
+  problem?: string
   createdAt: string
 }
 export type AdminOrder = {
@@ -134,6 +135,7 @@ export type AdminOrder = {
   unassignedReason?: string
   gpsUnverified: boolean
   otpAttempts: number
+  problem?: string
   createdAt: string
 }
 export type AdminRun = {
@@ -287,6 +289,7 @@ export const api = {
   placeOrders: (role: 'warehouse' | 'shelter') =>
     call<{ orders: PlaceOrder[] }>('GET', role === 'warehouse' ? '/warehouse/orders' : '/shelter/deliveries'),
   volunteerReached: (orderId: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/volunteer-reached`),
+  reportProblem: (orderId: string, text: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/problem`, { text }),
   goodsReturned: (orderId: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/goods-returned`),
   goodsGiven: (orderId: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/goods-given`),
   orderLocation: (orderId: string) => call<Position>('GET', `/orders/${encodeURIComponent(orderId)}/location`),

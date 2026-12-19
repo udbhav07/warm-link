@@ -69,6 +69,7 @@ function OrderRow({ o: listed }: { o: AdminOrder }) {
           {o.round && o.status === 'awaiting_volunteer' && ` · round ${o.round}`}
         </div>
         <div className="hint">{o.reason}</div>
+        {o.problem && <p className="error">Shelter reported: {o.problem}</p>}
       </div>
       <OrderActions o={o} onChange={(to) => setO({ from: listed, to })} />
     </li>
@@ -153,6 +154,7 @@ export function Orders() {
 }
 
 const KIND: Record<string, string> = {
+  problem_report: 'Problem reported',
   otp_lockout: 'Delivery code locked', no_show: 'No-show', unassigned: 'No volunteer', unresolved: 'Unresolved goods',
   gps_unverified: 'GPS unverified', weight_estimate: 'Weight guessed', urgency_read: 'Urgency guessed',
 }

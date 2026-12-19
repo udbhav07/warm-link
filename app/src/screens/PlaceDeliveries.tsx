@@ -163,7 +163,33 @@ function Detail(props: { role: 'warehouse' | 'shelter'; order: PlaceOrder; onBac
         </>
       )}
       {role === 'shelter' && o.status === 'awaiting_otp' && <ShowCode orderId={o.orderId} />}
+      {role === 'shelter' && o.status === 'completed' && (o.problem ? (
+        <p className="hint">You reported: {o.problem}. Admin will follow up.</p>
+      ) : (
+        <ReportProblem onSend={(text) => act(() => api.reportProblem(o.orderId, text))} busy={busy} />
+      ))}
     </section>
+  )
+}
+
+/** FR-5.8: missing or wrong items on a completed delivery go to Admin. */
+function ReportProblem(props: { onSend: (text: string) => void; busy: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  if (!open)
+    return (
+      <button type="button" className="secondary" onClick={() => setOpen(true)}>
+        Report a problem
+      </button>
+    )
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); props.onSend(text.trim()) }}>
+      <label>
+        What was missing or wrong?
+        <textarea value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />
+      </label>
+      <button type="submit" disabled={props.busy || !text.trim()}>Send to Admin</button>
+    </form>
   )
 }
 
