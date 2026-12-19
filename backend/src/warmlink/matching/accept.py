@@ -43,6 +43,8 @@ def process(order_id: str, volunteer_id: str, ping_id: str, now: datetime | None
     me = _get("Users", {"userId": volunteer_id}, User)
     if ping is None or ping.ping_id != ping_id:
         return AcceptStatus.LOST  # nothing of this volunteer's to mark
+    if ping.accept_status == AcceptStatus.LOST:
+        return AcceptStatus.LOST  # decided: a late re-sent message must not reverse what the volunteer was shown
     if order is None or me is None:
         _set_ping(order_id, volunteer_id, AcceptStatus.LOST)  # never leave the waiting screen pending
         return AcceptStatus.LOST

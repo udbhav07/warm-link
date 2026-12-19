@@ -271,3 +271,13 @@ def test_agent2_reads_each_trip_counter_at_most_once(run_id, monkeypatch):
     monkeypatch.setattr(agent2, "trips_today", lambda vid, at: reads.append(vid) or real(vid, at))
     agent2.round1(run_id, AT)
     assert len(reads) == len(set(reads))
+
+
+def test_a_late_resend_cant_turn_a_lost_accept_into_a_win(run_id, monkeypatch):
+    o, (p1, p2, *_) = _pinged_twice(run_id)
+    _accept_and_process(monkeypatch, p1.volunteer_id, p1)
+    _accept_and_process(monkeypatch, p2.volunteer_id, p2)  # lost
+    db.table("Orders").update_item(Key={"orderId": o.order_id}, UpdateExpression="REMOVE volunteerId SET #s = :a",
+                                   ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":a": "awaiting_volunteer"})
+    assert accept.process(o.order_id, p2.volunteer_id, p2.ping_id, AT) == "lost"
+    assert order(o.order_id).volunteer_id is None
