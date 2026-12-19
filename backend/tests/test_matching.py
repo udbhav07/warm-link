@@ -217,3 +217,57 @@ def test_accept_goes_on_the_fifo_queue_grouped_by_order(run_id, monkeypatch, que
     monkeypatch.setattr(pings_api, "_now", lambda: AT)
     call("POST /pings/{orderId}/accept", p1.volunteer_id, p1.order_id, {"pingId": p1.ping_id})
     assert queues("accepts") == [{"orderId": p1.order_id, "volunteerId": p1.volunteer_id, "pingId": p1.ping_id}]
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+def _ist(h: int, m: int = 0):
+    return ASSIGNMENT_NOW.replace(hour=h, minute=m)
+
+
+@pytest.mark.parametrize(
+    ("accepted", "deadline"),
+    [((6, 0), "21 16:30"), ((16, 0), "21 17:30"), ((16, 29), "21 17:59"), ((16, 30), "21 18:00"), ((16, 45), "21 18:15"),
+     ((17, 30), "22 04:30"), ((3, 30), "21 05:00")],
+)
+def test_pickup_deadline_follows_the_run_window(accepted, deadline):
+    got = pickup_deadline(_ist(*accepted)).astimezone(ASSIGNMENT_NOW.tzinfo)
+    assert got.strftime("%d %H:%M") == deadline
+
+
+def test_any_stay_inside_the_band_counts():
+    two_stays = _profile(stay_locations=[StayLocation(label="Near", point=Point(lat=17.41, lng=78.40)),  # ~1 km
+                                         StayLocation(label="Far", point=Point(lat=17.37, lng=78.40))])  # ~5.6 km
+    assert fit(two_stays, 10.5, WH, SH, 1, 0) is None  # +5% is over Round 1's 3%
+    f = fit(two_stays, 10.5, WH, SH, 2, 0)
+    assert f is not None and 4 <= f.stay_km <= 8  # Round 2 reaches the far stay
+
+
+def test_a_lost_send_is_resent_on_the_next_accept_tap(run_id, monkeypatch, queues):
+    _, (p1, *_) = _pinged_twice(run_id)
+    monkeypatch.setattr(pings_api, "_now", lambda: AT)
+    real = pings_api._enqueue
+    monkeypatch.setattr(pings_api, "_enqueue", lambda ping: (_ for _ in ()).throw(RuntimeError("sqs timeout")))
+    with pytest.raises(RuntimeError):
+        pings_api.accept(user(p1.volunteer_id), p1.order_id, pings_api.api.AcceptRequest(ping_id=p1.ping_id), AT)
+    assert queues("accepts") == []  # marked pending, but nothing queued
+    monkeypatch.setattr(pings_api, "_enqueue", real)
+    assert call("POST /pings/{orderId}/accept", p1.volunteer_id, p1.order_id, {"pingId": p1.ping_id})["status"] == 202
+    assert queues("accepts") == [{"orderId": p1.order_id, "volunteerId": p1.volunteer_id, "pingId": p1.ping_id}]
+
+
+def test_an_accept_for_a_vanished_order_ends_lost_not_pending(run_id, monkeypatch):
+    o, (p1, *_) = _pinged_twice(run_id)
+    _accept_and_process(monkeypatch, p1.volunteer_id, p1)  # wins
+    db.table("Orders").delete_item(Key={"orderId": o.order_id})
+    assert accept.process(o.order_id, p1.volunteer_id, p1.ping_id, AT) == "lost"
+    assert call("GET /pings/{orderId}/status", p1.volunteer_id, o.order_id)["body"] == {"status": "lost"}
+
+
+def test_agent2_reads_each_trip_counter_at_most_once(run_id, monkeypatch):
+    reads = []
+    real = agent2.trips_today
+    monkeypatch.setattr(agent2, "trips_today", lambda vid, at: reads.append(vid) or real(vid, at))
+    agent2.round1(run_id, AT)
+    assert len(reads) == len(set(reads))

@@ -35,10 +35,11 @@ def fit(profile: VolunteerProfile, weight_kg: float, warehouse: Point, shelter: 
     """None if this volunteer can't be offered (or accept) this order in this round. Callers check Available and
     account status; this checks the band, the limits with the round's tolerance, and trips left today."""
     r = rule(round_)
-    stay_km = min(km(s.point, warehouse) for s in profile.stay_locations)
-    trip_km = km(warehouse, shelter)
-    if not (r.band_min_km <= stay_km <= r.band_max_km):
+    # FR-3.1: any stay location inside the round's band counts; the nearest of those is the stay distance.
+    in_band = [d for d in (km(s.point, warehouse) for s in profile.stay_locations) if r.band_min_km <= d <= r.band_max_km]
+    if not in_band:
         return None
+    stay_km, trip_km = min(in_band), km(warehouse, shelter)
     if trips_today >= profile.trips_per_day + r.extra_trips:
         return None
     ratios = (
@@ -66,8 +67,12 @@ def quiet(at: datetime) -> bool:
 
 
 def pickup_deadline(accepted_at: datetime) -> datetime:
-    """FR-3.8: 30 min before the next scheduled run (04:30 or 16:30 IST), but never less than 90 min after accept."""
+    """FR-3.8: by the run boundary the accept falls in (05:00-17:00 -> 16:30 that day; 17:00-05:00 -> the next
+    04:30), but never less than 90 min after accept, so a late accept keeps a fair window."""
     local = accepted_at.astimezone(IST)
-    candidates = [datetime.combine(local.date() + timedelta(days=d), time(h, 30), IST) for d in (0, 1) for h in (4, 16)]
-    run_deadline = min(c for c in candidates if c > local)
+    if time(5) <= local.time() < time(17):
+        run_deadline = datetime.combine(local.date(), time(16, 30), IST)
+    else:
+        day = local.date() + timedelta(days=1) if local.time() >= time(17) else local.date()
+        run_deadline = datetime.combine(day, time(4, 30), IST)
     return max(run_deadline, local + timedelta(minutes=90))

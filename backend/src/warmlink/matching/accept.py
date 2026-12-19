@@ -41,7 +41,10 @@ def process(order_id: str, volunteer_id: str, ping_id: str, now: datetime | None
     order = _get("Orders", {"orderId": order_id}, Order)
     ping = _get("Pings", {"orderId": order_id, "volunteerId": volunteer_id}, Ping)
     me = _get("Users", {"userId": volunteer_id}, User)
-    if order is None or ping is None or me is None or ping.ping_id != ping_id:
+    if ping is None or ping.ping_id != ping_id:
+        return AcceptStatus.LOST  # nothing of this volunteer's to mark
+    if order is None or me is None:
+        _set_ping(order_id, volunteer_id, AcceptStatus.LOST)  # never leave the waiting screen pending
         return AcceptStatus.LOST
     if order.volunteer_id == volunteer_id:
         _set_ping(order_id, volunteer_id, AcceptStatus.WON)  # a retried Accept from the winner (Q7)
@@ -58,6 +61,8 @@ def process(order_id: str, volunteer_id: str, ping_id: str, now: datetime | None
         return lose("unavailable")  # FR-3.0
     wh = _get("Users", {"userId": order.warehouse_id}, User)
     sh = _get("Users", {"userId": order.shelter_id}, User)
+    if wh is None or sh is None:
+        return lose("place_missing")
     day = ist_date(now)
     counter = db.table("TripCounters").get_item(Key={"volunteerId": volunteer_id, "date": day}, ConsistentRead=True).get("Item")
     trips = int(counter["confirmedTrips"]) if counter else 0

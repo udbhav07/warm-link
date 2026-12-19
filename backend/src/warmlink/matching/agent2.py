@@ -58,14 +58,23 @@ def already_pinged(order_id: str) -> set[str]:
     return {i["volunteerId"] for i in items}
 
 
-def choose(order: Order, places: dict[str, User], vols: list[User], round_: int, at: datetime, skip: set[str]) -> list[tuple[User, Fit]]:
+def choose(order: Order, places: dict[str, User], vols: list[User], round_: int, at: datetime, skip: set[str],
+           cache: dict[str, int] | None = None) -> list[tuple[User, Fit]]:
     """Eligible volunteers for one order and round, best first, at most MAX_PINGS (FR-8.2, FR-8.4)."""
+    cache = {} if cache is None else cache
+
+    def trips(vid: str) -> int:
+        if vid not in cache:
+            cache[vid] = trips_today(vid, at)
+        return cache[vid]
+
     wh, sh = places[order.warehouse_id].place.point, places[order.shelter_id].place.point
     found = []
     for v in vols:
-        if v.user_id in skip:
+        # Cheap check first (trips assumed 0), so the trip counter is read only for volunteers in range.
+        if v.user_id in skip or fit(v.volunteer, order.weight_kg, wh, sh, round_, 0) is None:
             continue
-        f = fit(v.volunteer, order.weight_kg, wh, sh, round_, trips_today(v.user_id, at))
+        f = fit(v.volunteer, order.weight_kg, wh, sh, round_, trips(v.user_id))
         if f:
             found.append((v, f))
     found.sort(key=lambda vf: (vf[1].order, vf[0].user_id))
@@ -137,14 +146,14 @@ def round1(run_id: str, at: datetime | None = None) -> dict:
         item = db.table("Users").get_item(Key={"userId": pid}).get("Item")
         if item:
             places[pid] = User.model_validate(db.from_ddb(item))
-    pings = 0
+    pings, trip_cache = 0, {}  # counters don't change during Agent-2 (only accepts raise them)
     for order in todo:
         if order.warehouse_id not in places or order.shelter_id not in places:
             log.error(json.dumps({"event": "order_place_missing", "orderId": order.order_id}))
             continue
         if not claim_round(order, at):
             continue
-        chosen = choose(order, places, vols, 1, at, already_pinged(order.order_id))
+        chosen = choose(order, places, vols, 1, at, already_pinged(order.order_id), trip_cache)
         n = send_pings(order, chosen, 1, at)
         pings += n
         # A round with nobody eligible moves on at once (FR-8.3); Agent-3 owns that from build step 6.

@@ -57,6 +57,8 @@ def open_pings(me: User, now: datetime) -> list[api.PingView]:
             continue  # already taken: the ping just disappears
         wh = _load("Users", {"userId": order.warehouse_id}, User)
         sh = _load("Users", {"userId": order.shelter_id}, User)
+        if wh is None or sh is None:
+            continue
         views.append(
             api.PingView(
                 order_id=order.order_id, ping_id=ping.ping_id, round=ping.round,
@@ -75,6 +77,8 @@ def accept(me: User, order_id: str, body: api.AcceptRequest, now: datetime) -> a
     if body.ping_id != ping.ping_id:
         raise ApiError(400, "wrong_ping", "That ping is for another round.")
     if ping.response == PingResponse.ACCEPTED:
+        if ping.accept_status in (None, AcceptStatus.PENDING):
+            _enqueue(ping)  # the first send may have failed; the FIFO dedup id makes a repeat harmless
         return api.AcceptStatusView(status=ping.accept_status or AcceptStatus.PENDING)  # a retried Accept (Q7)
     if ping.response == PingResponse.DISMISSED:
         raise ApiError(409, "dismissed", "You dismissed this ping.")
@@ -93,14 +97,21 @@ def accept(me: User, order_id: str, body: api.AcceptRequest, now: datetime) -> a
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
-        return api.AcceptStatusView(status=load_ping(order_id, me.user_id).accept_status or AcceptStatus.PENDING)
+        now_ping = load_ping(order_id, me.user_id)
+        if now_ping.response == PingResponse.ACCEPTED and now_ping.accept_status in (None, AcceptStatus.PENDING):
+            _enqueue(now_ping)
+        return api.AcceptStatusView(status=now_ping.accept_status or AcceptStatus.PENDING)
+    _enqueue(ping)
+    return api.AcceptStatusView(status=AcceptStatus.PENDING)
+
+
+def _enqueue(ping: Ping) -> None:
     boto3.client("sqs").send_message(
         QueueUrl=os.environ["ACCEPTS_QUEUE_URL"],
-        MessageBody=json.dumps({"orderId": order_id, "volunteerId": me.user_id, "pingId": ping.ping_id}),
-        MessageGroupId=order_id,  # accepts for one order are handled strictly one at a time (FR-3.4)
+        MessageBody=json.dumps({"orderId": ping.order_id, "volunteerId": ping.volunteer_id, "pingId": ping.ping_id}),
+        MessageGroupId=ping.order_id,  # accepts for one order are handled strictly one at a time (FR-3.4)
         MessageDeduplicationId=ping.ping_id,
     )
-    return api.AcceptStatusView(status=AcceptStatus.PENDING)
 
 
 def dismiss(me: User, order_id: str) -> None:
