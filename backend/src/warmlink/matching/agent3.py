@@ -89,8 +89,8 @@ def close(order_id: str, round_: int, started_at: datetime | None, at: datetime)
     if round_ >= LAST_ROUND or _late(at) or _late(started_at + timers.window()):
         return unassign(o, at, "after_round_4" if round_ >= LAST_ROUND else "quiet_hours", expect_started=started_at)
     places = _places(o)
-    if places is None:
-        return "place_missing"
+    if places is None:  # it can never be delivered: free its stock and request lines
+        return unassign(o, at, "place_missing", expect_started=started_at)
     if not _enter(o, round_ + 1, at, expect_started=started_at):
         return "noop"
     _ping(o, places, round_ + 1, at)
@@ -105,7 +105,7 @@ def reenter(order_id: str, round_: int, at: datetime) -> str:
         return unassign(o, at, "quiet_hours", expect_started=None)
     places = _places(o)
     if places is None:
-        return "place_missing"
+        return unassign(o, at, "place_missing", expect_started=None)
     if not _enter(o, round_, at, expect_started=None):
         return "noop"
     _ping(o, places, round_, at)

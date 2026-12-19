@@ -164,3 +164,10 @@ def test_the_handler_reads_the_timer_payload(run_id, monkeypatch):
     o = started(run_id)[0]
     monkeypatch.setattr(agent3, "_now", lambda: AT + WINDOW)
     assert agent3.handler({"action": "close", "orderId": o.order_id, "round": 1, "startedAt": AT.isoformat()}, None) == "round_2"
+
+
+def test_an_order_whose_place_is_gone_gives_its_stock_back(run_id):
+    o = started(run_id)[0]
+    db.table("Users").delete_item(Key={"userId": o.shelter_id})
+    assert agent3.close(o.order_id, 1, AT, AT + WINDOW) == "unassigned"
+    assert order(o.order_id).unassigned_reason == "place_missing"
