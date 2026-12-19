@@ -26,7 +26,7 @@ export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
       />
     )
   }
-  if (waiting) return <Waiting ping={waiting} onDone={() => { setWaiting(null); setTab('orders') }} />
+  if (waiting) return <Waiting ping={waiting} onDone={(won) => { setWaiting(null); if (won) setTab('orders') }} />
   return (
     <>
       <nav className="row tabs">
@@ -136,7 +136,7 @@ function PingCard(props: {
   )
 }
 
-function Waiting(props: { ping: Ping; onDone: () => void }) {
+function Waiting(props: { ping: Ping; onDone: (won: boolean) => void }) {
   const { orderId, pingId } = props.ping
   const [status, setStatus] = useState<AcceptStatus>('pending')
   const [polls, setPolls] = useState(0)
@@ -172,7 +172,7 @@ function Waiting(props: { ping: Ping; onDone: () => void }) {
           {slow && (
             <>
               <p className="hint">This is taking longer than usual. It will show under My orders if it is confirmed.</p>
-              <button type="button" className="secondary" onClick={props.onDone}>
+              <button type="button" className="secondary" onClick={() => props.onDone(false)}>
                 Back to deliveries
               </button>
             </>
@@ -192,7 +192,7 @@ function Waiting(props: { ping: Ping; onDone: () => void }) {
         </>
       )}
       {status !== 'pending' && (
-        <button type="button" onClick={props.onDone}>
+        <button type="button" onClick={() => props.onDone(status === 'won')}>
           Back to deliveries
         </button>
       )}

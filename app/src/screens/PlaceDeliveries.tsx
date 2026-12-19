@@ -1,6 +1,6 @@
 // Warehouse Deliveries (FR-4.8 to FR-4.11) and shelter Incoming deliveries (FR-5.5 to FR-5.7): a list, and a
 // detail screen with the place's own steps, the volunteer's live location and, for the shelter, the code.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type OrderStatus, type PlaceOrder, type Position } from '../api'
 import { mapsLink } from '../geo'
 
@@ -184,8 +184,16 @@ function Whereabouts(props: { orderId: string }) {
 function ShowCode(props: { orderId: string }) {
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null)
   const [note, setNote] = useState('')
+  const got = useRef(false) // a second load (e.g. StrictMode) gets "already shown": not news if we have the code
   useEffect(() => {
-    api.showCode(props.orderId).then(setCode, (e: ApiError) => setNote(e.message))
+    api.showCode(props.orderId).then(
+      (c) => {
+        got.current = true
+        setCode(c)
+        setNote('')
+      },
+      (e: ApiError) => !got.current && setNote(e.message),
+    )
   }, [props.orderId])
   async function fresh() {
     setNote('')
