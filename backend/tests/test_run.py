@@ -239,15 +239,37 @@ def test_a_poisoned_committing_instance_ends_partial_and_still_hands_over(queues
 
 
 def test_last_receive_finishes_a_run_left_at_zero(queues, monkeypatch):
+    """Receive 3 itself fails inside run_instance; the handler's give-up branch must still finish the run."""
     runs.start(RunTrigger.SCHEDULED, NOW)
     [msg] = queues("allocation")
     real = runs._finish_run
     monkeypatch.setattr(runs, "_finish_run", lambda run_id: (_ for _ in ()).throw(RuntimeError("sqs down")))
     record = lambda n: {"messageId": "m", "body": json.dumps(msg), "attributes": {"ApproximateReceiveCount": str(n)}}
     assert runs.instance_handler({"Records": [record(1)]}, None)["batchItemFailures"]  # counted down, then crashed
-    monkeypatch.setattr(runs, "_finish_run", real)
+    fails = {"left": 1}
+
+    def fail_once_more(run_id):  # run_instance's own retry fails; the handler's _finish_run_safely succeeds
+        if fails["left"]:
+            fails["left"] -= 1
+            raise RuntimeError("sqs down")
+        real(run_id)
+
+    monkeypatch.setattr(runs, "_finish_run", fail_once_more)
     assert runs.instance_handler({"Records": [record(3)]}, None) == {"batchItemFailures": []}
     assert runs._get_run(msg["runId"], "run").status == RunStatus.COMMITTED
+
+
+def test_a_crash_between_the_final_flip_and_the_release_is_cleared_on_redelivery(queues, monkeypatch):
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    real = runs.release_lock
+    monkeypatch.setattr(runs, "release_lock", lambda run_id: (_ for _ in ()).throw(RuntimeError("timed out")))
+    with pytest.raises(RuntimeError):
+        runs.run_instance(msg["runId"], msg["instance"])
+    assert runs._get_run(msg["runId"], "run").status == RunStatus.COMMITTED  # flipped first
+    monkeypatch.setattr(runs, "release_lock", real)
+    assert runs.run_instance(msg["runId"], msg["instance"]) is None
+    assert not db.table("Config").get_item(Key={"pk": runs.LOCK_KEY}).get("Item")
 
 
 def test_taking_over_an_expired_lock_reaps_the_stuck_run(queues):

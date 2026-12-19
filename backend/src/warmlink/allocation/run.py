@@ -214,6 +214,8 @@ def _finish_run_if_done(run_id: str) -> None:
     run = _get_run(run_id, RUN)
     if run and run.running == 0 and run.status == RunStatus.RUNNING:
         _finish_run(run_id)
+    elif run and run.status in DONE:
+        release_lock(run_id)  # a crash between the final flip and the release; conditional on our runId
 
 
 def _finish_run(run_id: str) -> None:
@@ -221,12 +223,12 @@ def _finish_run(run_id: str) -> None:
     statuses = {i["status"] for i in items if i["instance"] != RUN}
     final = RunStatus.FAILED if statuses == {RunStatus.FAILED.value} else (
         RunStatus.COMMITTED if statuses <= {RunStatus.COMMITTED.value} else RunStatus.PARTIAL)
-    # Hand over and release first, flip last: a crash anywhere leaves the run "running" with running=0, which the
-    # redelivered message finishes again. A duplicate {runId} on round1 is harmless (Agent-2 only takes orders not
-    # yet in Round 1); releasing an already-released or taken-over lock is a no-op.
+    # Hand over, flip, then release: a crash before the flip leaves running=0 for a redelivery to finish again; a
+    # crash after it leaves the lock, which a redelivery (_finish_run_if_done) or the TTL clears. So no run stays
+    # "running" without a lock to reap it. A duplicate {runId} on round1 is harmless (Agent-2 only takes orders
+    # not yet in Round 1).
     if final != RunStatus.FAILED and os.environ.get("ROUND1_QUEUE_URL"):  # Agent-2 arrives in build step 4
         _sqs().send_message(QueueUrl=os.environ["ROUND1_QUEUE_URL"], MessageBody=json.dumps({"runId": run_id}))
-    release_lock(run_id)
     try:
         db.table("AgentRuns").update_item(
             Key={"runId": run_id, "instance": RUN},
@@ -238,7 +240,7 @@ def _finish_run(run_id: str) -> None:
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
-        return
+    release_lock(run_id)
     log.info(json.dumps({"event": "run_finished", "runId": run_id, "status": final}))
 
 
