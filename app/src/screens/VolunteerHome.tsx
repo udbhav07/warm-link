@@ -129,6 +129,7 @@ function Waiting(props: { ping: Ping; onDone: () => void }) {
   const { orderId, pingId } = props.ping
   const [status, setStatus] = useState<AcceptStatus>('pending')
   const [polls, setPolls] = useState(0)
+  const [reason, setReason] = useState('')
   useEffect(() => {
     if (status !== 'pending') return
     const timer = setInterval(() => {
@@ -140,7 +141,13 @@ function Waiting(props: { ping: Ping; onDone: () => void }) {
   useEffect(() => {
     if (status === 'pending' && polls > 0 && polls % RESEND_EVERY === 0) api.acceptPing(orderId, pingId).then(
         (r) => setStatus(r.status),
-        (e: ApiError) => e.status >= 400 && e.status < 500 && setStatus('lost'), // expired or unavailable: final
+        (e: ApiError) => {
+          // Only the server's own refusals are final (they come only for a ping never accepted); the rest are blips.
+          if (e.code === 'expired' || e.code === 'dismissed' || e.code === 'unavailable') {
+            setReason(e.message)
+            setStatus('lost')
+          }
+        },
       )
   }, [polls, status, orderId, pingId])
   const slow = status === 'pending' && polls >= SLOW_AFTER
@@ -169,8 +176,8 @@ function Waiting(props: { ping: Ping; onDone: () => void }) {
       )}
       {status === 'lost' && (
         <>
-          <h1>Already taken</h1>
-          <p>Another volunteer has taken this order.</p>
+          <h1>{reason ? "Not accepted" : "Already taken"}</h1>
+          <p>{reason || 'Another volunteer has taken this order.'}</p>
         </>
       )}
       {status !== 'pending' && (
