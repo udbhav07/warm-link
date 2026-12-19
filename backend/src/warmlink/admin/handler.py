@@ -78,7 +78,8 @@ def list_runs() -> api.AdminRunList:
     rows = [AgentRun.model_validate(db.from_ddb(i)) for i in db.all_pages(db.table("AgentRuns").scan)]
     planned: dict[str, int] = {}
     for r in rows:
-        planned[r.run_id] = planned.get(r.run_id, 0) + len(r.planned_order_ids)
+        # orders skipped at save (FR-7.3c) were never written, so they don't count
+        planned[r.run_id] = planned.get(r.run_id, 0) + len(r.planned_order_ids) - len(r.skipped_order_ids)
     runs = sorted((r for r in rows if r.instance == "run"), key=lambda r: r.started_at, reverse=True)
     return api.AdminRunList(runs=[_run_view(r, planned[r.run_id], name) for r in runs])
 

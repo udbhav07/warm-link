@@ -64,3 +64,13 @@ def test_flags_cover_lockouts_no_shows_and_unassigned(ran):
 @pytest.mark.parametrize("sub", ["W1", "S1", "V01"])
 def test_only_admins_reach_admin_views(ran, sub):
     assert call("GET /admin/orders", sub=sub)["status"] == 403
+
+
+def test_a_skipped_order_isnt_counted_in_the_run_list(ran):
+    inst = next(i for i in db.table("AgentRuns").scan()["Items"] if i["instance"] != "run")
+    gone = inst["plannedOrderIds"][0]
+    db.table("AgentRuns").update_item(Key={"runId": inst["runId"], "instance": inst["instance"]},
+                                      UpdateExpression="SET skippedOrderIds = :s", ExpressionAttributeValues={":s": [gone]})
+    db.table("Orders").delete_item(Key={"orderId": gone})  # skipped at save: never written
+    [run] = call("GET /admin/runs")["body"]["runs"]
+    assert run["orderCount"] == len(call("GET /admin/runs/{runId}", run_id=ran)["body"]["orders"])
