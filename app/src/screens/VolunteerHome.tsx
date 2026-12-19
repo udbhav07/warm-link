@@ -138,7 +138,10 @@ function Waiting(props: { ping: Ping; onDone: () => void }) {
     return () => clearInterval(timer)
   }, [orderId, status])
   useEffect(() => {
-    if (status === 'pending' && polls > 0 && polls % RESEND_EVERY === 0) api.acceptPing(orderId, pingId).catch(() => undefined)
+    if (status === 'pending' && polls > 0 && polls % RESEND_EVERY === 0) api.acceptPing(orderId, pingId).then(
+        (r) => setStatus(r.status),
+        (e: ApiError) => e.status >= 400 && e.status < 500 && setStatus('lost'), // expired or unavailable: final
+      )
   }, [polls, status, orderId, pingId])
   const slow = status === 'pending' && polls >= SLOW_AFTER
 
