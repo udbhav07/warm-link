@@ -6,10 +6,12 @@ import { VolunteerProfileForm } from './VolunteerProfileForm'
 
 const REFRESH_MS = 10_000 // shortcut: polling until push arrives with the Capacitor build (step 7)
 const STATUS_MS = 2_000 // plan §2.4: the waiting screen polls every 2 s
+const RESEND_EVERY = 8 // every 8th poll (16 s) re-taps Accept: it re-queues a lost send, harmlessly
+const SLOW_AFTER = 60 // polls (2 min) before saying it is taking long
 
 export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
   const [editing, setEditing] = useState(false)
-  const [waiting, setWaiting] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState<Ping | null>(null)
 
   if (editing) {
     return (
@@ -22,7 +24,7 @@ export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
       />
     )
   }
-  if (waiting) return <Waiting orderId={waiting} onDone={() => setWaiting(null)} />
+  if (waiting) return <Waiting ping={waiting} onDone={() => setWaiting(null)} />
   return (
     <>
       <Pings onAccepted={setWaiting} />
@@ -33,7 +35,7 @@ export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
   )
 }
 
-function Pings(props: { onAccepted: (orderId: string) => void }) {
+function Pings(props: { onAccepted: (ping: Ping) => void }) {
   const [pings, setPings] = useState<Ping[]>([])
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -73,7 +75,7 @@ function Pings(props: { onAccepted: (orderId: string) => void }) {
 function PingCard(props: {
   ping: Ping
   now: number
-  onAccepted: (orderId: string) => void
+  onAccepted: (ping: Ping) => void
   onDismissed: () => void
   onError: (m: string) => void
 }) {
@@ -86,7 +88,7 @@ function PingCard(props: {
     try {
       if (kind === 'accept') {
         await api.acceptPing(p.orderId, p.pingId)
-        props.onAccepted(p.orderId)
+        props.onAccepted(p)
       } else {
         await api.dismissPing(p.orderId)
         props.onDismissed()
@@ -120,15 +122,22 @@ function PingCard(props: {
   )
 }
 
-function Waiting(props: { orderId: string; onDone: () => void }) {
+function Waiting(props: { ping: Ping; onDone: () => void }) {
+  const { orderId, pingId } = props.ping
   const [status, setStatus] = useState<AcceptStatus>('pending')
+  const [polls, setPolls] = useState(0)
   useEffect(() => {
     if (status !== 'pending') return
     const timer = setInterval(() => {
-      api.pingStatus(props.orderId).then((r) => setStatus(r.status), () => undefined) // keep polling through blips
+      setPolls((n) => n + 1)
+      api.pingStatus(orderId).then((r) => setStatus(r.status), () => undefined) // keep polling through blips
     }, STATUS_MS)
     return () => clearInterval(timer)
-  }, [props.orderId, status])
+  }, [orderId, status])
+  useEffect(() => {
+    if (status === 'pending' && polls > 0 && polls % RESEND_EVERY === 0) api.acceptPing(orderId, pingId).catch(() => undefined)
+  }, [polls, status, orderId, pingId])
+  const slow = status === 'pending' && polls >= SLOW_AFTER
 
   return (
     <section className="card">
@@ -136,6 +145,14 @@ function Waiting(props: { orderId: string; onDone: () => void }) {
         <>
           <h1>Waiting for confirmation</h1>
           <p className="hint">Checking that nobody else took this delivery first.</p>
+          {slow && (
+            <>
+              <p className="hint">This is taking longer than usual. It will show under My orders if it is confirmed.</p>
+              <button type="button" className="secondary" onClick={props.onDone}>
+                Back to deliveries
+              </button>
+            </>
+          )}
         </>
       )}
       {status === 'won' && (
