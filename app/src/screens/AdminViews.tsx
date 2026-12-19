@@ -1,5 +1,5 @@
 // Admin views: agent runs with each order's reason (FR-6.3), every order (FR-6.2), flagged cases (FR-6.5).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type AdminFlag, type AdminOrder, type AdminRun } from '../api'
 
 function when(iso?: string) {
@@ -28,14 +28,22 @@ export function Runs() {
   const [open, setOpen] = useState<string | null>(null)
   const [orders, setOrders] = useState<AdminOrder[]>([])
   const [error, setError] = useState('')
+  const openRef = useRef<string | null>(null) // a late answer for a run no longer open is dropped
   useEffect(() => {
-    api.adminRuns().then((r) => setRuns(r.runs), (e: ApiError) => setError(e.message))
+    let live = true
+    api.adminRuns().then((r) => live && setRuns(r.runs), (e: ApiError) => live && setError(e.message))
+    return () => { live = false; openRef.current = null }
   }, [])
   function toggle(runId: string) {
-    if (open === runId) return setOpen(null)
-    setOpen(runId)
+    const next = open === runId ? null : runId
+    setOpen(next)
+    openRef.current = next
     setOrders([])
-    api.adminRun(runId).then((r) => setOrders(r.orders), (e: ApiError) => setError(e.message))
+    if (!next) return
+    api.adminRun(runId).then(
+      (r) => { if (openRef.current === runId) { setOrders(r.orders); setError('') } },
+      (e: ApiError) => { if (openRef.current === runId) setError(e.message) },
+    )
   }
   return (
     <section className="card">
@@ -62,14 +70,19 @@ export function Runs() {
   )
 }
 
-const STATUSES = ['', 'awaiting_volunteer', 'confirmed', 'trip_started', 'goods_given', 'completed', 'unassigned', 'expired', 'otp_flagged']
+const STATUSES = ['', 'awaiting_volunteer', 'confirmed', 'trip_started', 'goods_given', 'completed', 'unassigned', 'expired', 'otp_flagged', 'unresolved', 'cancelled']
 
 export function Orders() {
   const [status, setStatus] = useState('')
   const [orders, setOrders] = useState<AdminOrder[]>([])
   const [error, setError] = useState('')
   useEffect(() => {
-    api.adminOrders(status || undefined).then((r) => { setOrders(r.orders); setError('') }, (e: ApiError) => setError(e.message))
+    let live = true // a slower answer for the previous filter must not overwrite this one
+    api.adminOrders(status || undefined).then(
+      (r) => { if (live) { setOrders(r.orders); setError('') } },
+      (e: ApiError) => live && setError(e.message),
+    )
+    return () => { live = false }
   }, [status])
   return (
     <section className="card">
@@ -96,7 +109,9 @@ export function Flags() {
   const [flags, setFlags] = useState<AdminFlag[]>([])
   const [error, setError] = useState('')
   useEffect(() => {
-    api.adminFlags().then((r) => setFlags(r.flags), (e: ApiError) => setError(e.message))
+    let live = true
+    api.adminFlags().then((r) => live && setFlags(r.flags), (e: ApiError) => live && setError(e.message))
+    return () => { live = false }
   }, [])
   return (
     <section className="card">

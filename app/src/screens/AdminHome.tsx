@@ -40,7 +40,7 @@ export function AdminHome() {
     <>
       <nav className="row tabs">
         {(['users', 'runs', 'orders', 'flags'] as const).map((t) => (
-          <button key={t} type="button" className={tab === t ? '' : 'secondary'} onClick={() => setTab(t)}>
+          <button key={t} type="button" aria-pressed={tab === t} className={tab === t ? '' : 'secondary'} onClick={() => setTab(t)}>
             {{ users: 'Users', runs: 'Runs', orders: 'Orders', flags: 'Flags' }[t]}
           </button>
         ))}
