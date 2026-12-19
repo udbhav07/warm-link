@@ -52,22 +52,23 @@ def _cancelled(e: ClientError) -> bool:
     return False
 
 
-def order_update(order: Order, to: S, actor: Actor, set_extra: str = "", remove: str = "", values: dict | None = None) -> dict:
+def order_update(order: Order, to: S, actor: Actor, set_extra: str = "", remove: str = "", values: dict | None = None,
+                 cond: str = "") -> dict:
     if not can_transition(order.status, to, actor):
         raise ApiError(409, "status_changed", "That step isn't possible for this delivery right now.")
     expr = "SET #s = :to" + (f", {set_extra}" if set_extra else "") + (f" REMOVE {remove}" if remove else "")
     return {
         "TableName": db.table("Orders").name, "Key": {"orderId": order.order_id},
-        "UpdateExpression": expr, "ConditionExpression": "#s = :from",
+        "UpdateExpression": expr, "ConditionExpression": "#s = :from" + (f" AND {cond}" if cond else ""),
         "ExpressionAttributeNames": {"#s": "status"},
         "ExpressionAttributeValues": {":to": to.value, ":from": order.status.value, **(values or {})},
     }
 
 
 def advance(order: Order, to: S, actor: Actor, *, set_extra: str = "", remove: str = "", values: dict | None = None,
-            also: list[dict] | None = None) -> None:
+            also: list[dict] | None = None, cond: str = "") -> None:
     """One step, optionally with more items in the same transaction (stock moves, the trip counter)."""
-    update = order_update(order, to, actor, set_extra, remove, values)
+    update = order_update(order, to, actor, set_extra, remove, values, cond)
     try:
         if also:
             db.table("Orders").meta.client.transact_write_items(TransactItems=[{"Update": update}, *also])
@@ -167,11 +168,16 @@ def check_otp(order: Order, code: str, at: datetime) -> S:
         raise _changed()
     if not order.otp_hash or not order.otp_expires_at:
         raise ApiError(409, "no_code_yet", "Ask the shelter to open the delivery and show the code.")
+    if order.otp_attempts >= int(DEFAULTS["delivery/otp_max_attempts"]):
+        raise ApiError(423, "otp_flagged", "Too many wrong codes. Admin has been told and will sort it out.")
     if order.otp_expires_at <= at:
         raise ApiError(410, "code_expired", "This code has expired. Ask the shelter for a new one.")
     if hmac.compare_digest(_otp_hash(order.order_id, code), order.otp_hash):
+        # Re-checked in the write: the same live code, and no wrong guess counted since this one was read, so
+        # parallel guesses can't beat the attempt limit and a regenerated (revoked) code can't complete.
         advance(order, S.COMPLETED, Actor.VOLUNTEER, set_extra="completedAt = :at", remove="otpHash, otpExpiresAt",
-                values={":at": at.isoformat()},
+                values={":at": at.isoformat(), ":h": order.otp_hash, ":old": order.otp_attempts},
+                cond="otpHash = :h AND otpExpiresAt > :at AND otpAttempts = :old",
                 also=move_stock(order, "handedOverCount", "deliveredCount"))
         audit(order, order.volunteer_id or "", "completed", at, to=S.COMPLETED)
         return S.COMPLETED

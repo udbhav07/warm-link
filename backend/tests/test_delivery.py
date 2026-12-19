@@ -293,3 +293,25 @@ def test_place_lists_show_only_their_own_deliveries(world, mine):
     assert mine_view["volunteer"]["name"] and mine_view["shelter"]["address"] and "warehouse" not in mine_view
     assert call("GET /shelter/deliveries", o.warehouse_id)["status"] == 403
     assert o.order_id in {x["orderId"] for x in call("GET /shelter/deliveries", o.shelter_id)["body"]["orders"]}
+
+
+def test_a_regenerated_code_revokes_the_old_one_even_mid_check(world, mine, monkeypatch):
+    o, vid = mine
+    walk_to_shelter(world, o, vid)
+    old = call("GET /orders/{orderId}/otp", o.shelter_id, o.order_id)["body"]["code"]
+    stale = order(o.order_id)  # read before the shelter regenerates
+    call("POST /orders/{orderId}/otp/regenerate", o.shelter_id, o.order_id)
+    with pytest.raises(delivery.ApiError):
+        delivery.check_otp(stale, old, AT)
+    assert order(o.order_id).status == "awaiting_otp"
+
+
+def test_a_right_guess_racing_a_wrong_one_cant_skip_the_count(world, mine):
+    o, vid = mine
+    walk_to_shelter(world, o, vid)
+    code = call("GET /orders/{orderId}/otp", o.shelter_id, o.order_id)["body"]["code"]
+    seen = order(o.order_id)  # both guesses read attempts = 0
+    assert delivery.check_otp(seen, f"{(int(code) + 1) % 10**6:06d}", AT) == "awaiting_otp"
+    with pytest.raises(delivery.ApiError):
+        delivery.check_otp(seen, code, AT)  # its read is stale: one guess per counted attempt
+    assert order(o.order_id).status == "awaiting_otp" and order(o.order_id).otp_attempts == 1
