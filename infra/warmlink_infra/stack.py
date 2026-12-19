@@ -2,7 +2,7 @@
 
 import json
 
-from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack, TimeZone
 from aws_cdk import aws_apigatewayv2 as apigw
 from aws_cdk import aws_apigatewayv2_authorizers as authorizers
 from aws_cdk import aws_apigatewayv2_integrations as integrations
@@ -10,7 +10,11 @@ from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_dynamodb as ddb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_lambda_event_sources as sources
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_scheduler as scheduler
+from aws_cdk import aws_scheduler_targets as targets
+from aws_cdk import aws_sqs as sqs
 from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
@@ -65,8 +69,12 @@ class WarmLinkStack(Stack):
 
         self._accounts(env_name, removal)
         self._inventory(env_name, removal)
+        self._allocation(env_name, removal)
 
-    def _function(self, name: str, handler: str, env_name: str, removal: RemovalPolicy, environment: dict | None = None) -> lambda_.Function:
+    def _function(
+        self, name: str, handler: str, env_name: str, removal: RemovalPolicy, environment: dict | None = None,
+        timeout: Duration = Duration.seconds(10), memory: int = 256,
+    ) -> lambda_.Function:
         log_group = logs.LogGroup(self, f"{name}Logs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=removal)
         return lambda_.Function(
             self,
@@ -76,8 +84,8 @@ class WarmLinkStack(Stack):
             architecture=lambda_.Architecture.ARM_64,
             code=self._code,
             handler=handler,
-            memory_size=256,
-            timeout=Duration.seconds(10),
+            memory_size=memory,
+            timeout=timeout,
             log_group=log_group,
             environment={"TABLE_PREFIX": f"warmlink-{env_name}-", **(environment or {})},
         )
@@ -94,6 +102,8 @@ class WarmLinkStack(Stack):
             self_sign_up_enabled=True,  # volunteers only; L1/L2 enforce the role (FR-2.2, FR-2.3)
             sign_in_aliases=cognito.SignInAliases(email=True),
             auto_verify=cognito.AutoVerifiedAttrs(email=True),
+            # A user changing their own email keeps the old one until the new one is verified (no email takeover).
+            keep_original=cognito.KeepOriginalAttrs(email=True),
             standard_attributes=cognito.StandardAttributes(
                 email=cognito.StandardAttribute(required=True, mutable=True),
                 fullname=cognito.StandardAttribute(required=True, mutable=True),
@@ -140,7 +150,7 @@ class WarmLinkStack(Stack):
         users.grant_read_data(login)
         pool.grant(login, "cognito-idp:AdminInitiateAuth", "cognito-idp:AdminRespondToAuthChallenge", "cognito-idp:AdminGetUser")
 
-        accounts = self._function("Accounts", "warmlink.accounts.profile.handler", env_name, removal, cognito_env)
+        accounts = self._accounts_fn = self._function("Accounts", "warmlink.accounts.profile.handler", env_name, removal, cognito_env)
         users.grant_read_write_data(accounts)
         pool.grant(
             accounts,
@@ -215,3 +225,51 @@ class WarmLinkStack(Stack):
                 "/requests/{id}/cancel": [apigw.HttpMethod.POST],
             },
         )
+
+    def _queue(self, name: str, env_name: str, visibility: Duration) -> sqs.Queue:
+        """Every queue gets a dead-letter queue after 3 failed attempts (plan §2.2)."""
+        dlq = sqs.Queue(self, f"{name}Dlq", queue_name=f"warmlink-{env_name}-{name}-dlq", retention_period=Duration.days(14))
+        return sqs.Queue(
+            self, name, queue_name=f"warmlink-{env_name}-{name}", visibility_timeout=visibility,
+            dead_letter_queue=sqs.DeadLetterQueue(queue=dlq, max_receive_count=3),
+        )
+
+    def _allocation(self, env_name: str, removal: RemovalPolicy) -> None:
+        """HLD L12 (island builder + fan-out) and L13 (one Agent-1 instance per message), plan §2.1a/§2.1b."""
+        t = self.tables
+        instance_timeout = Duration.minutes(5)
+        allocation = self._queue("allocation", env_name, visibility=Duration.minutes(30))  # well over the Lambda timeout
+        round1 = self._queue("round1", env_name, visibility=Duration.minutes(5))  # Agent-2 consumes it from step 4
+
+        start = self._function(
+            "AllocationStart", "warmlink.allocation.run.start_handler", env_name, removal,
+            {"ALLOCATION_QUEUE_URL": allocation.queue_url}, timeout=Duration.minutes(2), memory=512,
+        )
+        for name in ("Users", "Bundles", "Requests"):
+            t[name].grant_read_data(start)
+        t["AgentRuns"].grant_read_write_data(start)
+        t["Config"].grant_read_write_data(start)  # run lock
+        allocation.grant_send_messages(start)
+
+        instance = self._function(
+            "Agent1", "warmlink.allocation.run.instance_handler", env_name, removal,
+            {"ROUND1_QUEUE_URL": round1.queue_url}, timeout=instance_timeout, memory=512,
+        )
+        t["Users"].grant_read_data(instance)
+        for name in ("Bundles", "Requests", "Orders", "AgentRuns", "Config"):
+            t[name].grant_read_write_data(instance)
+        round1.grant_send_messages(instance)
+        instance.add_event_source(sources.SqsEventSource(allocation, batch_size=1, report_batch_item_failures=True))
+
+        for hour in (5, 17):  # FR-7.0: 05:00 and 17:00 IST
+            scheduler.Schedule(
+                self, f"Agent1At{hour:02d}",
+                schedule_name=f"warmlink-{env_name}-agent1-{hour:02d}",
+                schedule=scheduler.ScheduleExpression.cron(minute="0", hour=str(hour), time_zone=TimeZone.ASIA_KOLKATA),
+                target=targets.LambdaInvoke(start, input=scheduler.ScheduleTargetInput.from_object({"trigger": "scheduled"}), retry_attempts=2),
+            )
+
+        # Admin "run now" (FR-6.4): the API answers at once and the run continues asynchronously.
+        self._accounts_fn.add_environment("ALLOCATION_START_FUNCTION", start.function_name)
+        start.grant_invoke(self._accounts_fn)
+        self._routes("AdminAgents", self._accounts_fn, {"/admin/agents/{agent}/run": [apigw.HttpMethod.POST]})

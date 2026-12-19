@@ -94,20 +94,22 @@ def list_users(event: dict) -> list[User]:
         if params.get("district"):
             cond &= Key("district").eq(params["district"])
         if params["role"] in (Role.WAREHOUSE, Role.SHELTER):
-            items = users.query(IndexName="byRoleDistrict", KeyConditionExpression=cond)["Items"]
+            items = _all(users.query, IndexName="byRoleDistrict", KeyConditionExpression=cond)
         else:
             # Volunteers and admins have no district, so they are not in the byRoleDistrict index.
-            items = [i for i in _scan(users) if i.get("role") == params["role"]]
+            items = [i for i in _all(users.scan) if i.get("role") == params["role"]]
     else:
-        items = [i for i in _scan(users) if "role" in i]  # skips phone#/email# claim rows
+        # shortcut: full scan is fine for hackathon-sized data; add a byRole index before real use.
+        items = [i for i in _all(users.scan) if "role" in i]  # skips phone#/email# claim rows
+        if params.get("district"):
+            items = [i for i in items if i.get("district") == params["district"]]
     return [User.model_validate(db.from_ddb(i)) for i in items]
 
 
-def _scan(table) -> list[dict]:
-    # shortcut: full scan is fine for hackathon-sized data; add a byRole index before real use.
-    items, kwargs = [], {}
+def _all(call, **kwargs) -> list[dict]:
+    items = []
     while True:
-        page = table.scan(**kwargs)
+        page = call(**kwargs)
         items += page["Items"]
         if "LastEvaluatedKey" not in page:
             return items
@@ -125,8 +127,9 @@ def deactivate(user_id: str) -> User:
         Key={"userId": user_id}, UpdateExpression="SET #s = :s",
         ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": UserStatus.DEACTIVATED.value},
     )
-    cognito().admin_disable_user(UserPoolId=os.environ["USER_POOL_ID"], Username=user.email)
-    cognito().admin_user_global_sign_out(UserPoolId=os.environ["USER_POOL_ID"], Username=user.email)
+    # By the Cognito username (the sub, which is our userId), so it still works if the email was changed in Cognito.
+    cognito().admin_disable_user(UserPoolId=os.environ["USER_POOL_ID"], Username=user_id)
+    cognito().admin_user_global_sign_out(UserPoolId=os.environ["USER_POOL_ID"], Username=user_id)
     return user
 
 
@@ -144,4 +147,16 @@ def handler(event: dict) -> dict:
         return respond(201, admin_view(create_account(parse(event, api.CreateAccountRequest))))
     if route == "POST /admin/users/{id}/deactivate":
         return respond(200, admin_view(deactivate(event["pathParameters"]["id"])))
+    if route == "POST /admin/agents/{agent}/run":
+        return respond(202, run_agent(api.RunAgentRequest(agent=event["pathParameters"]["agent"])))
     raise ApiError(404, "not_found", "No such route.")
+
+
+def run_agent(body: api.RunAgentRequest) -> dict:
+    """FR-6.4: starts the run asynchronously; the run itself takes the lock and may report "locked" in its logs."""
+    if body.agent != "agent1":
+        raise ApiError(400, "not_available", f"{body.agent} can't be run yet.")
+    boto3.client("lambda").invoke(
+        FunctionName=os.environ["ALLOCATION_START_FUNCTION"], InvocationType="Event", Payload=b'{"trigger": "manual"}'
+    )
+    return {"agent": body.agent, "started": True}

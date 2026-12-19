@@ -7,6 +7,7 @@ import re
 from botocore.exceptions import ClientError
 
 from warmlink.shared import db
+from warmlink.shared.enums import UserStatus
 from warmlink.shared.http import ApiError
 from warmlink.shared.models import User
 
@@ -60,7 +61,18 @@ def create_user(user: User) -> None:
 def save_profile(user: User, old_phone: str) -> None:
     """Update a user row; a phone change moves the phone claim in the same transaction."""
     name = db.table("Users").name
-    ops = [{"Put": {"TableName": name, "Item": db.to_ddb(user.to_item())}}]
+    # Only over an active row: an admin deactivation that lands first must not be written back as active.
+    ops = [
+        {
+            "Put": {
+                "TableName": name,
+                "Item": db.to_ddb(user.to_item()),
+                "ConditionExpression": "#s = :active",
+                "ExpressionAttributeNames": {"#s": "status"},
+                "ExpressionAttributeValues": {":active": UserStatus.ACTIVE.value},
+            }
+        }
+    ]
     if user.phone != old_phone:
         ops += [
             {
@@ -83,5 +95,8 @@ def save_profile(user: User, old_phone: str) -> None:
         db.table("Users").meta.client.transact_write_items(TransactItems=ops)
     except ClientError as e:
         if e.response["Error"]["Code"] == "TransactionCanceledException":
+            reasons = e.response.get("CancellationReasons") or []
+            if reasons and reasons[0].get("Code") == "ConditionalCheckFailed":
+                raise ApiError(403, "deactivated", "This account has been deactivated.") from None
             raise ApiError(409, "conflict", "This phone number is already registered.") from None
         raise

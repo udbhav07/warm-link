@@ -1,6 +1,7 @@
 """Accounts module (HLD L1 to L4) against moto's Cognito and DynamoDB. Plan §7 rows: signup roles, login, accounts."""
 
 import json
+import os
 
 import boto3
 import pytest
@@ -209,3 +210,42 @@ def test_admin_lists_and_deactivates_but_not_root(aws):
     assert http("POST /admin/users/{id}/deactivate", sub=admin, path={"id": vol})["body"]["status"] == "deactivated"
     assert http("GET /me", sub=vol)["status"] == 403
     assert http("POST /login", {"identifier": "9876543210", "password": PASSWORD})["status"] == 401
+
+
+def test_a_profile_save_cant_undo_a_deactivation_that_landed_first(aws):
+    from warmlink.accounts.identity import load_user, save_profile
+    from warmlink.shared.http import ApiError
+
+    sub = signup(aws, "asha@example.com", "+919876543210")["sub"]
+    stale = load_user(sub)  # what PATCH /me read before the admin acted
+    db.table("Users").update_item(Key={"userId": sub}, UpdateExpression="SET #s = :d",
+                                  ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":d": "deactivated"})
+    with pytest.raises(ApiError) as e:
+        save_profile(stale.model_copy(update={"name": "Asha K"}), stale.phone)
+    assert e.value.status == 403 and load_user(sub).status == "deactivated"
+
+
+def test_deactivation_works_after_the_cognito_email_changed(aws):
+    admin = make_admin(aws)
+    vol = signup(aws, "asha@example.com", "+919876543210")["sub"]
+    pool = os.environ["USER_POOL_ID"]
+    aws.admin_update_user_attributes(UserPoolId=pool, Username=vol, UserAttributes=[{"Name": "email", "Value": "new@example.com"}])
+    assert http("POST /admin/users/{id}/deactivate", sub=admin, path={"id": vol})["status"] == 200
+    assert aws.admin_get_user(UserPoolId=pool, Username=vol)["Enabled"] is False
+
+
+def test_admin_run_now_starts_agent1_asynchronously(aws, monkeypatch):
+    from warmlink.accounts import profile
+
+    calls = []
+    monkeypatch.setenv("ALLOCATION_START_FUNCTION", "warmlink-test-AllocationStart")
+    real = boto3.client
+    fake = type("Lambda", (), {"invoke": lambda self, **kw: calls.append(kw)})()
+    monkeypatch.setattr(profile.boto3, "client", lambda name, **kw: fake if name == "lambda" else real(name, **kw))
+    admin = make_admin(aws)
+    vol = signup(aws, "asha@example.com", "+919876543210")["sub"]
+    assert http("POST /admin/agents/{agent}/run", sub=vol, path={"agent": "agent1"})["status"] == 403
+    r = http("POST /admin/agents/{agent}/run", sub=admin, path={"agent": "agent1"})
+    assert r["status"] == 202 and calls[0]["InvocationType"] == "Event" and b"manual" in calls[0]["Payload"]
+    assert http("POST /admin/agents/{agent}/run", sub=admin, path={"agent": "agent2"})["body"]["code"] == "not_available"
+    assert http("POST /admin/agents/{agent}/run", sub=admin, path={"agent": "nope"})["status"] == 400
