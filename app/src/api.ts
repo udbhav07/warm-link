@@ -86,6 +86,41 @@ export type Ping = {
   expiresAt: string
 }
 export type AcceptStatus = 'pending' | 'won' | 'lost'
+export type OrderStatus =
+  | 'awaiting_volunteer' | 'confirmed' | 'trip_started' | 'at_warehouse' | 'wh_volunteer_reached' | 'goods_given'
+  | 'goods_received' | 'at_shelter' | 'shelter_volunteer_reached' | 'awaiting_otp' | 'completed' | 'unassigned'
+  | 'expired' | 'cancelled' | 'unresolved' | 'returned' | 'lost' | 'otp_flagged'
+export type BundleQty = { bundleId: string; qty: number }
+export type Party = { name: string; address: string; point: Point; phone: string }
+export type VolunteerOrder = {
+  orderId: string
+  status: OrderStatus
+  weightKg: number
+  pieceCount: number
+  bundles: BundleQty[]
+  warehouseArea: string
+  shelterArea: string
+  tripId?: string
+  deadline?: string
+  codeTriesLeft?: number
+  warehouse: Party
+  shelter: Party
+}
+export type PlaceOrder = {
+  orderId: string
+  status: OrderStatus
+  weightKg: number
+  bundles: BundleQty[]
+  typePreferences: TypePreference[]
+  deadline?: string
+  volunteer?: { name: string; phone: string }
+  warehouse?: Party
+  shelter?: Party
+  gpsUnverified: boolean
+  createdAt: string
+}
+export type Position = { point: Point; ts: string }
+export type VolunteerStep = 'reached-warehouse' | 'goods-received' | 'reached-shelter' | 'goods-delivered'
 export type BundleInput = SizeChoice & { type?: string; count: number }
 export type TypePreference = { type: string; qty: number }
 export type RequestLine = SizeChoice & { lineNo: number; qty: number; openQty: number; urgency: number; typePreference?: TypePreference }
@@ -196,6 +231,24 @@ export const api = {
   acceptPing: (orderId: string, pingId: string) => call<{ status: AcceptStatus }>('POST', `/pings/${encodeURIComponent(orderId)}/accept`, { pingId }),
   pingStatus: (orderId: string) => call<{ status: AcceptStatus }>('GET', `/pings/${encodeURIComponent(orderId)}/status`),
   dismissPing: (orderId: string) => call<null>('POST', `/pings/${encodeURIComponent(orderId)}/dismiss`),
+
+  myOrders: () => call<{ orders: VolunteerOrder[] }>('GET', '/me/orders'),
+  myHistory: () => call<{ orders: VolunteerOrder[] }>('GET', '/me/history'),
+  startTrip: (orderIds: string[]) => call<{ orders: VolunteerOrder[] }>('POST', '/trips', { orderIds }),
+  postLocation: (point: Point, accuracyM: number) =>
+    call<null>('POST', '/location', { point, accuracyM, ts: new Date().toISOString() }),
+  step: (orderId: string, step: VolunteerStep, imHere = false) =>
+    call<VolunteerOrder>('POST', `/orders/${encodeURIComponent(orderId)}/${step}`, step.startsWith('reached') ? { imHere } : undefined),
+  submitCode: (orderId: string, code: string) => call<VolunteerOrder>('POST', `/orders/${encodeURIComponent(orderId)}/otp`, { code }),
+  cancelOrder: (orderId: string, reason: string) => call<null>('POST', `/orders/${encodeURIComponent(orderId)}/cancel`, { reason }),
+
+  placeOrders: (role: 'warehouse' | 'shelter') =>
+    call<{ orders: PlaceOrder[] }>('GET', role === 'warehouse' ? '/warehouse/orders' : '/shelter/deliveries'),
+  volunteerReached: (orderId: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/volunteer-reached`),
+  goodsGiven: (orderId: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/goods-given`),
+  orderLocation: (orderId: string) => call<Position>('GET', `/orders/${encodeURIComponent(orderId)}/location`),
+  showCode: (orderId: string) => call<{ code: string; expiresAt: string }>('GET', `/orders/${encodeURIComponent(orderId)}/otp`),
+  newCode: (orderId: string) => call<{ code: string; expiresAt: string }>('POST', `/orders/${encodeURIComponent(orderId)}/otp/regenerate`),
 
   signUp: (name: string, email: string, phone: string, password: string) =>
     cognito('SignUp', {

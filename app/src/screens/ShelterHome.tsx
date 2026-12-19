@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, emptyItem, itemLabel, type Correction, type RequestLineInput, type ShelterRequest } from '../api'
 import { ItemPicker } from '../ItemPicker'
+import { PlaceDeliveries } from './PlaceDeliveries'
 import { Field, Form } from '../ui'
 
 const STATUS: Record<ShelterRequest['status'], string> = {
@@ -22,6 +23,7 @@ export function ShelterHome() {
 
   return (
     <>
+      <PlaceDeliveries role="shelter" />
       <NewRequest onCreated={load} />
       <section className="card">
         <h1>Your requests</h1>

@@ -2,6 +2,7 @@
 // accept is won or lost. Areas only; addresses appear after confirmation (FR-3.6, build step 5).
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type AcceptStatus, type Me, type Ping } from '../api'
+import { History, MyOrders } from './MyOrders'
 import { VolunteerProfileForm } from './VolunteerProfileForm'
 
 const REFRESH_MS = 10_000 // shortcut: polling until push arrives with the Capacitor build (step 7)
@@ -12,6 +13,7 @@ const SLOW_AFTER = 60 // polls (2 min) before saying it is taking long
 export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
   const [editing, setEditing] = useState(false)
   const [waiting, setWaiting] = useState<Ping | null>(null)
+  const [tab, setTab] = useState<'pings' | 'orders' | 'history'>('pings')
 
   if (editing) {
     return (
@@ -24,10 +26,19 @@ export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
       />
     )
   }
-  if (waiting) return <Waiting ping={waiting} onDone={() => setWaiting(null)} />
+  if (waiting) return <Waiting ping={waiting} onDone={() => { setWaiting(null); setTab('orders') }} />
   return (
     <>
-      <Pings onAccepted={setWaiting} />
+      <nav className="row tabs">
+        {(['pings', 'orders', 'history'] as const).map((t) => (
+          <button key={t} type="button" className={tab === t ? '' : 'secondary'} onClick={() => setTab(t)}>
+            {{ pings: 'Deliveries near you', orders: 'My orders', history: 'History' }[t]}
+          </button>
+        ))}
+      </nav>
+      {tab === 'pings' && <Pings onAccepted={setWaiting} />}
+      {tab === 'orders' && <MyOrders />}
+      {tab === 'history' && <History />}
       <button type="button" className="secondary" onClick={() => setEditing(true)}>
         Edit my profile
       </button>

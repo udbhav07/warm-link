@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, emptyItem, CATEGORIES, itemLabel, type Bundle, type BundleInput, type Category, type SizeChoice } from '../api'
 import { ItemPicker } from '../ItemPicker'
+import { PlaceDeliveries } from './PlaceDeliveries'
 import { Field, Form } from '../ui'
 
 export function WarehouseHome() {
@@ -23,6 +24,7 @@ export function WarehouseHome() {
 
   return (
     <>
+      <PlaceDeliveries role="warehouse" />
       {justAdded ? (
         <section className="card center-card">
           <p>Write this on the goods</p>
