@@ -15,7 +15,7 @@ from botocore.exceptions import ClientError
 
 from warmlink.matching import timers
 from warmlink.matching.rules import Fit, fit, ist_date, quiet
-from warmlink.shared import db
+from warmlink.shared import db, push
 from warmlink.shared.config import DEFAULTS
 from warmlink.shared.enums import OrderStatus, Role, UserStatus
 from warmlink.shared.ids import ping_id
@@ -119,8 +119,8 @@ def send_pings(order: Order, chosen: list[tuple[User, Fit]], round_: int, at: da
             expires_at_epoch=int((at + timedelta(days=30)).timestamp()),
         )
         db.table("Notifications").put_item(Item=db.to_ddb(note.to_item()))
+        push.send(v.user_id, note.text, {"type": "ping", "orderId": order.order_id})
         sent += 1
-    # shortcut: push (SNS to FCM) arrives with the Capacitor build (step 7); until then the app polls GET /pings.
     return sent
 
 

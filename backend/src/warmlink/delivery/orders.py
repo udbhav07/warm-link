@@ -16,7 +16,7 @@ from botocore.exceptions import ClientError
 
 from warmlink.matching import timers
 from warmlink.matching.rules import ist_date
-from warmlink.shared import db
+from warmlink.shared import db, push
 from warmlink.shared.config import DEFAULTS
 from warmlink.shared.enums import Actor, OrderStatus as S
 from warmlink.shared.http import ApiError
@@ -104,10 +104,10 @@ def move_stock(order: Order, frm: str, to: str) -> list[dict]:
 
 
 def notify(user_id: str, kind: str, text: str, order_id: str, at: datetime) -> None:
-    # shortcut: in-app rows only; push (SNS to FCM) comes with the Capacitor build (step 7).
     note = Notification(user_id=user_id, ts=at, type=kind, text=text, order_id=order_id,
                         expires_at_epoch=int((at + timedelta(days=30)).timestamp()))
     db.table("Notifications").put_item(Item=db.to_ddb(note.to_item()))
+    push.send(user_id, text, {"type": kind, "orderId": order_id})
 
 
 def audit(order: Order, actor_id: str, action: str, at: datetime, *, to: S | None = None, gps_unverified: bool = False,
