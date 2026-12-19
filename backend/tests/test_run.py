@@ -53,7 +53,7 @@ def test_a_second_run_waits_for_the_lock(queues):
 
 
 def test_an_expired_lock_is_taken_over(queues):
-    runs.take_lock("crashed", NOW - timedelta(hours=2))
+    runs.take_lock("crashed", NOW - timedelta(hours=3))
     assert runs.start(RunTrigger.SCHEDULED, NOW)["status"] == "started"
 
 
@@ -103,3 +103,95 @@ def test_the_sqs_handler_reports_failures_per_message(queues, monkeypatch):
     event = {"Records": [{"messageId": "1", "body": json.dumps({"runId": "x", "instance": "ok"})},
                          {"messageId": "2", "body": json.dumps({"runId": "x", "instance": "bad"})}]}
     assert runs.instance_handler(event, None) == {"batchItemFailures": [{"itemIdentifier": "2"}]}
+
+
+def test_a_transaction_conflict_is_retried_not_treated_as_finished(queues, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    real = db.table("AgentRuns").meta.client.transact_write_items
+    conflict = ClientError({"Error": {"Code": "TransactionCanceledException"},
+                            "CancellationReasons": [{"Code": "None"}, {"Code": "TransactionConflict"}]}, "TransactWriteItems")
+    calls = {"n": 0}
+
+    def flaky(**kw):
+        calls["n"] += 1
+        if calls["n"] == 9:  # 8 order saves, then the count-down
+            raise conflict
+        return real(**kw)
+
+    monkeypatch.setattr(db.table("AgentRuns").meta.client, "transact_write_items", flaky)
+    with pytest.raises(ClientError):
+        runs.run_instance(msg["runId"], msg["instance"])
+    assert runs._get_run(msg["runId"], "run").running == 1  # not counted down, not lost
+    assert runs.run_instance(msg["runId"], msg["instance"]) == RunStatus.COMMITTED  # the SQS retry finishes it
+    assert runs._get_run(msg["runId"], "run").status == RunStatus.COMMITTED
+
+
+def test_a_crash_after_the_count_down_is_finished_on_redelivery(queues, monkeypatch):
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    real, crash = runs._finish_run, {"once": True}
+
+    def finish_then_crash(run_id):
+        if crash.pop("once", False):
+            raise RuntimeError("timed out")
+        real(run_id)
+
+    monkeypatch.setattr(runs, "_finish_run", finish_then_crash)
+    with pytest.raises(RuntimeError):
+        runs.run_instance(msg["runId"], msg["instance"])
+    assert runs._get_run(msg["runId"], "run").status == RunStatus.RUNNING
+    assert runs.run_instance(msg["runId"], msg["instance"]) is None
+    assert runs._get_run(msg["runId"], "run").status == RunStatus.COMMITTED
+    assert len(queues("round1")) == 1
+    assert not db.table("Config").get_item(Key={"pk": runs.LOCK_KEY}).get("Item")
+
+
+def test_a_poison_message_fails_its_instance_on_the_last_receive(queues, monkeypatch):
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    monkeypatch.setattr(runs, "_read_instance", lambda *a, **k: (_ for _ in ()).throw(ValueError("bad row")))
+    record = lambda n: {"messageId": "m", "body": json.dumps(msg), "attributes": {"ApproximateReceiveCount": str(n)}}
+    assert runs.instance_handler({"Records": [record(1)]}, None) == {"batchItemFailures": [{"itemIdentifier": "m"}]}
+    assert runs.instance_handler({"Records": [record(3)]}, None) == {"batchItemFailures": []}
+    assert runs._get_run(msg["runId"], msg["instance"]).status == RunStatus.FAILED
+    assert runs._get_run(msg["runId"], "run").status == RunStatus.FAILED
+    assert queues("round1") == []  # a failed run has no orders to hand over
+    assert not db.table("Config").get_item(Key={"pk": runs.LOCK_KEY}).get("Item")
+
+
+def test_a_fanout_failure_fails_unsent_instances_and_the_run_still_finishes(queues, monkeypatch):
+    sqs_ok = runs._sqs()
+
+    class Flaky:
+        def send_message(self, **kw):
+            raise RuntimeError("sqs down")
+
+    monkeypatch.setattr(runs, "_sqs", lambda: Flaky())
+    result = runs.start(RunTrigger.SCHEDULED, NOW)
+    assert result["instances"] == 0
+    run = runs._get_run(result["runId"], "run")
+    assert run.status == RunStatus.FAILED and run.running == 0
+    assert not db.table("Config").get_item(Key={"pk": runs.LOCK_KEY}).get("Item")
+    del sqs_ok
+
+
+def test_a_throttled_save_is_retried_not_skipped(queues, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    from warmlink.allocation import commit
+
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    throttled = ClientError({"Error": {"Code": "TransactionCanceledException"},
+                             "CancellationReasons": [{"Code": "None"}, {"Code": "ThrottlingError"}]}, "TransactWriteItems")
+    client = db.table("Orders").meta.client
+    real = client.transact_write_items
+    monkeypatch.setattr(client, "transact_write_items", lambda **kw: (_ for _ in ()).throw(throttled))
+    with pytest.raises(ClientError):
+        runs.run_instance(msg["runId"], msg["instance"])
+    monkeypatch.setattr(client, "transact_write_items", real)
+    assert runs.run_instance(msg["runId"], msg["instance"]) == RunStatus.COMMITTED  # nothing skipped
+    assert commit.TRANSIENT >= {"ThrottlingError", "TransactionConflict"}

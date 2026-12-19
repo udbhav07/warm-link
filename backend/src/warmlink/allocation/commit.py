@@ -15,6 +15,9 @@ from warmlink.shared.enums import RequestStatus
 from warmlink.shared.models import Order, Request
 
 
+TRANSIENT = {"TransactionConflict", "ThrottlingError", "ProvisionedThroughputExceeded", "RequestLimitExceeded"}
+
+
 class Outcome(StrEnum):
     SAVED = "saved"
     ALREADY_SAVED = "already_saved"  # a retry found it written: counts as saved
@@ -104,6 +107,8 @@ def save(order: Order) -> Outcome:
         reasons = e.response.get("CancellationReasons") or []
         if reasons and reasons[0].get("Code") == "ConditionalCheckFailed":
             return Outcome.ALREADY_SAVED
+        if any(r.get("Code") in TRANSIENT for r in reasons):
+            raise  # nothing changed; the SQS retry resumes the saved plan instead of skipping the order
         return _already_saved_or(order, Outcome.SKIPPED)
 
 

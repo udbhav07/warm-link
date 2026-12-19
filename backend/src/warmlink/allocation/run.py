@@ -28,8 +28,9 @@ log = logging.getLogger()
 log.setLevel(logging.INFO)
 
 LOCK_KEY = "agent1#lock"
-LOCK_TTL = timedelta(minutes=60)  # well over the 15-minute Lambda limit plus 3 queue retries
+LOCK_TTL = timedelta(minutes=120)  # over 3 receives x 30-min visibility + the 5-min Lambda timeout
 RUN = "run"
+MAX_RECEIVES = 3  # the allocation queue's dead-letter max_receive_count (infra _queue)
 DONE = (RunStatus.COMMITTED, RunStatus.PARTIAL, RunStatus.AI_FALLBACK, RunStatus.FAILED)
 
 
@@ -95,6 +96,7 @@ def start(trigger: RunTrigger, now: datetime | None = None) -> dict:
         # caller (scheduler or admin) gets "locked" and the next scheduled run picks the work up.
         log.info(json.dumps({"event": "run_locked", "runId": run_id, "heldBy": held, "trigger": trigger}))
         return {"runId": None, "status": "locked", "heldBy": held}
+    rows_written = False
     try:
         inst = _read_instance(now)
         max_shelters = int(DEFAULTS["allocation/island_max_shelters"])
@@ -107,6 +109,7 @@ def start(trigger: RunTrigger, now: datetime | None = None) -> dict:
                 status=RunStatus.RUNNING if bins else RunStatus.COMMITTED, finished_at=None if bins else now,
             )
         )
+        rows_written = True
         for n, islands in enumerate(bins, start=1):
             _put_run(
                 AgentRun(
@@ -117,11 +120,22 @@ def start(trigger: RunTrigger, now: datetime | None = None) -> dict:
             )
         if not bins:
             release_lock(run_id)
-        for n in range(1, len(bins) + 1):
-            _sqs().send_message(QueueUrl=os.environ["ALLOCATION_QUEUE_URL"], MessageBody=json.dumps({"runId": run_id, "instance": f"instance#{n}"}))
     except Exception:
-        release_lock(run_id)
+        if not rows_written:
+            release_lock(run_id)
+        # shortcut: a crash while writing instance rows leaves the run to the lock TTL; rare at hackathon size.
         raise
+    for n in range(1, len(bins) + 1):
+        instance = f"instance#{n}"
+        try:
+            _sqs().send_message(QueueUrl=os.environ["ALLOCATION_QUEUE_URL"], MessageBody=json.dumps({"runId": run_id, "instance": instance}))
+        except Exception:
+            # Instances already sent keep running; unsent ones fail and count down, so the run still finishes,
+            # releases the lock and hands over (or ends failed if nothing was sent).
+            log.exception(json.dumps({"event": "fanout_failed", "runId": run_id, "instance": instance}))
+            for m in range(n, len(bins) + 1):
+                _finish(_get_run(run_id, f"instance#{m}"), RunStatus.FAILED, [], error="allocation message could not be sent")
+            return {"runId": run_id, "status": "started", "instances": n - 1}
     log.info(json.dumps({"event": "run_started", "runId": run_id, "instances": len(bins), "leftOut": plan.left_out, "cutPairs": plan.cut_pairs}))
     return {"runId": run_id, "status": "started", "instances": len(bins)}
 
@@ -131,8 +145,11 @@ def start(trigger: RunTrigger, now: datetime | None = None) -> dict:
 
 def run_instance(run_id: str, instance: str) -> RunStatus | None:
     row = _get_run(run_id, instance)
-    if row is None or row.status in DONE:
-        return None  # a redelivered message for finished work
+    if row is None:
+        return None
+    if row.status in DONE:
+        _finish_run_if_done(run_id)  # a crash after the count-down left the run unfinished
+        return None
     if row.status == RunStatus.COMMITTING:
         orders = [Order.model_validate(o) for o in row.plan]  # resume the saved plan; never re-plan
     else:
@@ -180,11 +197,19 @@ def _finish(row: AgentRun, status: RunStatus, skipped: list[str], error: str | N
     except ClientError as e:
         if e.response["Error"]["Code"] != "TransactionCanceledException":
             raise
-        return None  # another delivery already finished this instance
-    run = _get_run(row.run_id, RUN)
-    if run and run.running == 0:
-        _finish_run(row.run_id)
+        reasons = e.response.get("CancellationReasons") or []
+        if not (reasons and reasons[0].get("Code") == "ConditionalCheckFailed"):
+            raise  # e.g. a TransactionConflict with a sibling counting down at the same moment: let SQS retry
+        _finish_run_if_done(row.run_id)  # another delivery finished this instance
+        return None
+    _finish_run_if_done(row.run_id)
     return status
+
+
+def _finish_run_if_done(run_id: str) -> None:
+    run = _get_run(run_id, RUN)
+    if run and run.running == 0 and run.status == RunStatus.RUNNING:
+        _finish_run(run_id)
 
 
 def _finish_run(run_id: str) -> None:
@@ -192,11 +217,17 @@ def _finish_run(run_id: str) -> None:
     statuses = {i["status"] for i in items if i["instance"] != RUN}
     final = RunStatus.FAILED if statuses == {RunStatus.FAILED.value} else (
         RunStatus.COMMITTED if statuses <= {RunStatus.COMMITTED.value} else RunStatus.PARTIAL)
+    # Hand over and release first, flip last: a crash anywhere leaves the run "running" with running=0, which the
+    # redelivered message finishes again. A duplicate {runId} on round1 is harmless (Agent-2 only takes orders not
+    # yet in Round 1); releasing an already-released or taken-over lock is a no-op.
+    if final != RunStatus.FAILED and os.environ.get("ROUND1_QUEUE_URL"):  # Agent-2 arrives in build step 4
+        _sqs().send_message(QueueUrl=os.environ["ROUND1_QUEUE_URL"], MessageBody=json.dumps({"runId": run_id}))
+    release_lock(run_id)
     try:
         db.table("AgentRuns").update_item(
             Key={"runId": run_id, "instance": RUN},
             UpdateExpression="SET #s = :f, finishedAt = :at",
-            ConditionExpression="#s = :running",  # only one finisher hands over to Agent-2
+            ConditionExpression="#s = :running",
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":f": final.value, ":running": RunStatus.RUNNING.value, ":at": _now().isoformat()},
         )
@@ -204,9 +235,6 @@ def _finish_run(run_id: str) -> None:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
         return
-    release_lock(run_id)
-    if os.environ.get("ROUND1_QUEUE_URL"):  # Agent-2 arrives in build step 4
-        _sqs().send_message(QueueUrl=os.environ["ROUND1_QUEUE_URL"], MessageBody=json.dumps({"runId": run_id}))
     log.info(json.dumps({"event": "run_finished", "runId": run_id, "status": final}))
 
 
@@ -225,7 +253,13 @@ def instance_handler(event, _context):
         body = json.loads(record["body"])
         try:
             run_instance(body["runId"], body["instance"])
-        except Exception:
+        except Exception as e:
             log.exception(json.dumps({"event": "instance_error", **body}))
+            if int(record.get("attributes", {}).get("ApproximateReceiveCount", 1)) >= MAX_RECEIVES:
+                # Last try before the dead-letter queue: end the instance as failed so the run still finishes.
+                row = _get_run(body["runId"], body["instance"])
+                if row is not None and row.status not in DONE:
+                    _finish(row, RunStatus.FAILED, [], error=f"{type(e).__name__}: {e}"[:1000])
+                continue
             failures.append({"itemIdentifier": record["messageId"]})
     return {"batchItemFailures": failures}
