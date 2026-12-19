@@ -166,3 +166,13 @@ def test_unresolved_goods_can_be_marked_lost_by_admin_only(ran):
 
 def test_cancel_needs_a_reason(ran):
     assert post("POST /admin/orders/{id}/cancel", first_order().order_id, {})["status"] == 400
+
+
+def test_cancel_works_when_the_trip_counter_is_gone(ran):
+    o = first_order()
+    db.table("Orders").update_item(Key={"orderId": o.order_id},
+                                   UpdateExpression="SET #s = :s, volunteerId = :v, acceptedAt = :a",
+                                   ExpressionAttributeNames={"#s": "status"},
+                                   ExpressionAttributeValues={":s": "confirmed", ":v": "V02", ":a": ASSIGNMENT_NOW.isoformat()})
+    # no TripCounters row: it expired, or a demo reset removed it
+    assert post("POST /admin/orders/{id}/cancel", o.order_id, {"reason": "late"})["body"]["status"] == "cancelled"

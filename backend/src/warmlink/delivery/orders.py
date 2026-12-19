@@ -146,8 +146,13 @@ def give_back(o: Order, order_update: dict, *, frm: str = "reservedCount", also:
                 return False
             if "ConditionalCheckFailed" in reasons[1:1 + len(stock)]:
                 raise RuntimeError(f"{o.order_id}: a bundle no longer holds the reserved pieces") from e
-            if "ConditionalCheckFailed" not in reasons:
+            extra = reasons[1 + len(stock):1 + len(stock) + len(also or [])]
+            if "ConditionalCheckFailed" in extra:  # the trip counter is gone (TTL or reset): giving it back is best-effort
+                log.warning("%s: trip counter not found, cancelling without giving the trip back", o.order_id)
+                also = []
+            elif "ConditionalCheckFailed" not in reasons and "TransactionConflict" not in reasons:
                 raise  # throttling and the like: the timer or sweep tries again
+            # otherwise a request version or a concurrent write moved: read again and retry
     raise RuntimeError(f"could not release {o.order_id}: requests kept changing")
 
 
