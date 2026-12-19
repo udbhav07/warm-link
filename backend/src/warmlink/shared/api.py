@@ -187,6 +187,7 @@ class PlaceOrderView(Contract):
     warehouse: Party | None = None  # for the shelter
     shelter: Party | None = None  # for the warehouse
     gps_unverified: bool = False  # the volunteer used I'm here at this place (DF-3, DF-7)
+    problem: str | None = None  # FR-5.8, once reported
     created_at: datetime
 
 
@@ -217,6 +218,12 @@ class ReachedRequest(Contract):
 
 class OtpSubmit(Contract):
     code: str = Field(pattern=r"^\d{6}$")
+
+
+class ProblemRequest(Contract):
+    """FR-5.8: what was missing or wrong."""
+
+    text: str = Field(min_length=1, max_length=500)
 
 
 class CancelRequest(Contract):
@@ -335,6 +342,7 @@ class AdminOrderView(Contract):
     unassigned_reason: str | None = None
     gps_unverified: bool = False
     otp_attempts: int = 0
+    problem: str | None = None
     created_at: datetime
 
 
@@ -377,7 +385,7 @@ class AdminRunDetail(AdminRunView):
 
 
 class AdminFlag(Contract):
-    kind: Literal["otp_lockout", "no_show", "unassigned", "unresolved", "gps_unverified", "weight_estimate", "urgency_read"]
+    kind: Literal["problem_report", "otp_lockout", "no_show", "unassigned", "unresolved", "gps_unverified", "weight_estimate", "urgency_read"]
     entity_id: str  # order, bundle or request ID
     place: str
     note: str

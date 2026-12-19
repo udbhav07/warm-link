@@ -249,6 +249,8 @@ class Order(Contract):
     otp_attempts: int = Field(default=0, ge=0)
     gps_unverified_warehouse: bool = False
     gps_unverified_shelter: bool = False
+    problem: str | None = None  # the shelter's report on a completed delivery (FR-5.8)
+    problem_at: datetime | None = None
     created_at: datetime
 
     @model_validator(mode="after")

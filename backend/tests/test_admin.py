@@ -178,3 +178,25 @@ def test_cancel_works_when_the_trip_counter_is_gone(ran):
                                    ExpressionAttributeValues={":s": "confirmed", ":v": "V02", ":a": ASSIGNMENT_NOW.isoformat()})
     # no TripCounters row: it expired, or a demo reset removed it
     assert post("POST /admin/orders/{id}/cancel", o.order_id, {"reason": "late"})["body"]["status"] == "cancelled"
+
+
+# ---------------------------------------------------------------- problem reports (FR-5.8)
+
+
+def report(o: Order, text: str | None) -> int:
+    event = {"routeKey": "POST /orders/{orderId}/problem", "body": json.dumps({"text": text} if text else {}),
+             "pathParameters": {"orderId": o.order_id},
+             "requestContext": {"authorizer": {"jwt": {"claims": {"sub": o.shelter_id}}}}}
+    return place_handler.handler(event, None)["statusCode"]
+
+
+def test_shelter_reports_a_problem_once_and_admin_sees_it(ran):
+    o = first_order()
+    assert report(o, "2 blankets missing") == 409  # not completed yet
+    db.table("Orders").update_item(Key={"orderId": o.order_id}, UpdateExpression="SET #s = :s",
+                                   ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "completed"})
+    assert report(o, None) == 400
+    assert report(o, "2 blankets missing") == 200
+    assert report(o, "and a sweater") == 409
+    [flag] = [f for f in call("GET /admin/flags")["body"]["flags"] if f["kind"] == "problem_report"]
+    assert flag["entityId"] == o.order_id and flag["note"] == "2 blankets missing"

@@ -420,7 +420,7 @@ class WarmLinkStack(Stack):
             )
         get, post = apigw.HttpMethod.GET, apigw.HttpMethod.POST
         steps = ("reached-warehouse", "goods-received", "reached-shelter", "goods-delivered", "otp", "cancel",
-                 "volunteer-reached", "goods-given", "goods-returned", "otp/regenerate")
+                 "volunteer-reached", "goods-given", "goods-returned", "problem", "otp/regenerate")
         routes = {
             "/me/orders": [get], "/me/history": [get], "/trips": [post], "/location": [post],
             "/warehouse/orders": [get], "/shelter/deliveries": [get],

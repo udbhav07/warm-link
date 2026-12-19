@@ -40,6 +40,7 @@ def order_view(o: Order, name: Names) -> api.AdminOrderView:
         bundles=[api.BundleQty(bundle_id=line.bundle_id, qty=line.qty) for line in o.lines], reason=o.reason,
         round=o.round, deadline=o.deadline, unassigned_reason=o.unassigned_reason,
         gps_unverified=o.gps_unverified_warehouse or o.gps_unverified_shelter, otp_attempts=o.otp_attempts,
+        problem=o.problem,
         created_at=o.created_at,
     )
 
@@ -105,6 +106,8 @@ def list_flags() -> api.AdminFlagList:
     name, flags = Names(), []
     for o in _orders():
         where = f"{name(o.warehouse_id)} to {name(o.shelter_id)}"
+        if o.problem:
+            flags.append(api.AdminFlag(kind="problem_report", entity_id=o.order_id, place=where, note=o.problem))
         if o.status in FLAGGED:
             note = {"otp_lockout": f"{o.otp_attempts} wrong delivery codes", "no_show": f"{name(o.volunteer_id)} didn't pick up",
                     "unassigned": f"No volunteer ({o.unassigned_reason or 'after round 4'})",
