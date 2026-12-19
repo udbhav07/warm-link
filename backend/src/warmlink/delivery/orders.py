@@ -228,6 +228,23 @@ def admin_cancel(order: Order, admin_id: str, reason: str, at: datetime) -> S:
     return to
 
 
+def report_problem(order: Order, text: str, at: datetime) -> None:
+    """FR-5.8: one report per completed delivery; it shows on Admin's Flags."""
+    if order.status != S.COMPLETED:
+        raise ApiError(409, "not_completed", "You can report a problem once the delivery is complete.")
+    try:
+        db.table("Orders").update_item(
+            Key={"orderId": order.order_id}, UpdateExpression="SET problem = :p, problemAt = :at",
+            ConditionExpression="#s = :done AND attribute_not_exists(problem)", ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":p": text, ":at": at.isoformat(), ":done": S.COMPLETED.value},
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ApiError(409, "already_reported", "A problem was already reported for this delivery.") from None
+        raise
+    audit(order, order.shelter_id, "problem_report", at, note=text)
+
+
 def goods_returned(order: Order, warehouse_id: str, at: datetime) -> None:
     """The warehouse has the Unresolved goods back: Available again, and the request lines reopen."""
     if not give_back(order, order_update(order, S.RETURNED, Actor.WAREHOUSE), frm="unresolvedCount"):

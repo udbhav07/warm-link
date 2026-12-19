@@ -65,7 +65,7 @@ def place_view(o: Order, me: User, cache: dict[str, User]) -> api.PlaceOrderView
         volunteer=api.Contact(name=v.name, phone=v.phone) if v else None,
         warehouse=None if at_warehouse else _party(_user(o.warehouse_id, cache)),
         shelter=_party(_user(o.shelter_id, cache)) if at_warehouse else None,
-        gps_unverified=o.gps_unverified_warehouse if at_warehouse else o.gps_unverified_shelter,
+        gps_unverified=o.gps_unverified_warehouse if at_warehouse else o.gps_unverified_shelter, problem=o.problem,
         created_at=o.created_at,
     )
 
@@ -218,6 +218,8 @@ def place_routes(event: dict, me: User, route: str, at: datetime) -> dict:
             orders.advance(o, S.WH_VOLUNTEER_REACHED, Actor.WAREHOUSE)  # FR-4.10
         else:
             orders.advance(o, S.SHELTER_VOLUNTEER_REACHED, Actor.SHELTER)  # FR-5.6
+    elif route == "POST /orders/{orderId}/problem" and me.role == Role.SHELTER:
+        orders.report_problem(o, parse(event, api.ProblemRequest).text, at)  # FR-5.8
     elif route == "POST /orders/{orderId}/goods-returned" and me.role == Role.WAREHOUSE:
         orders.goods_returned(o, me.user_id, at)  # FR-6.5: Unresolved goods are back on the shelf
     elif route == "POST /orders/{orderId}/goods-given" and me.role == Role.WAREHOUSE:
