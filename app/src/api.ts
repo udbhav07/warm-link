@@ -73,6 +73,19 @@ export type Bundle = SizeChoice & {
   pieceWeightKg: number
   createdAt: string
 }
+export type Ping = {
+  orderId: string
+  pingId: string
+  round: number
+  warehouseArea: string
+  shelterArea: string
+  stayToWarehouseKm: number
+  tripKm: number
+  weightKg: number
+  pieceCount: number
+  expiresAt: string
+}
+export type AcceptStatus = 'pending' | 'won' | 'lost'
 export type BundleInput = SizeChoice & { type?: string; count: number }
 export type TypePreference = { type: string; qty: number }
 export type RequestLine = SizeChoice & { lineNo: number; qty: number; openQty: number; urgency: number; typePreference?: TypePreference }
@@ -178,6 +191,11 @@ export const api = {
   addRequest: (instructions: string, lines: RequestLineInput[]) => call<ShelterRequest>('POST', '/requests', { instructions, lines }),
   correctRequest: (id: string, corrections: Correction[]) => call<ShelterRequest>('PATCH', `/requests/${id}`, { corrections }),
   cancelRequest: (id: string) => call<ShelterRequest>('POST', `/requests/${id}/cancel`),
+
+  listPings: () => call<{ pings: Ping[] }>('GET', '/pings'),
+  acceptPing: (orderId: string, pingId: string) => call<{ status: AcceptStatus }>('POST', `/pings/${encodeURIComponent(orderId)}/accept`, { pingId }),
+  pingStatus: (orderId: string) => call<{ status: AcceptStatus }>('GET', `/pings/${encodeURIComponent(orderId)}/status`),
+  dismissPing: (orderId: string) => call<null>('POST', `/pings/${encodeURIComponent(orderId)}/dismiss`),
 
   signUp: (name: string, email: string, phone: string, password: string) =>
     cognito('SignUp', {

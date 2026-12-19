@@ -4,6 +4,7 @@ import { api, ApiError, hasSession, signOut, type Me } from './api'
 import { AdminHome } from './screens/AdminHome'
 import { Login, Signup } from './screens/Auth'
 import { ShelterHome } from './screens/ShelterHome'
+import { VolunteerHome } from './screens/VolunteerHome'
 import { VolunteerProfileForm } from './screens/VolunteerProfileForm'
 import { WarehouseHome } from './screens/WarehouseHome'
 
@@ -69,7 +70,7 @@ function Home(props: { me: Me; onChange: (me: Me) => void }) {
       return <AdminHome />
     case 'volunteer':
       // New volunteers finish their §3.1 fields before anything else.
-      return <VolunteerProfileForm me={me} onSaved={props.onChange} />
+      return me.volunteer ? <VolunteerHome me={me} onChange={props.onChange} /> : <VolunteerProfileForm me={me} onSaved={props.onChange} />
     case 'warehouse':
       return <WarehouseHome />
     case 'shelter':

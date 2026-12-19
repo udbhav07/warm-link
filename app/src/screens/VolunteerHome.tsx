@@ -1,0 +1,160 @@
+// Volunteer home (FR-3.2 to FR-3.4): open pings with Accept / Dismiss, then "Waiting for confirmation" until the
+// accept is won or lost. Areas only; addresses appear after confirmation (FR-3.6, build step 5).
+import { useCallback, useEffect, useState } from 'react'
+import { api, ApiError, type AcceptStatus, type Me, type Ping } from '../api'
+import { VolunteerProfileForm } from './VolunteerProfileForm'
+
+const REFRESH_MS = 10_000 // shortcut: polling until push arrives with the Capacitor build (step 7)
+const STATUS_MS = 2_000 // plan §2.4: the waiting screen polls every 2 s
+
+export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [waiting, setWaiting] = useState<string | null>(null)
+
+  if (editing) {
+    return (
+      <VolunteerProfileForm
+        me={props.me}
+        onSaved={(me) => {
+          setEditing(false)
+          props.onChange(me)
+        }}
+      />
+    )
+  }
+  if (waiting) return <Waiting orderId={waiting} onDone={() => setWaiting(null)} />
+  return (
+    <>
+      <Pings onAccepted={setWaiting} />
+      <button type="button" className="secondary" onClick={() => setEditing(true)}>
+        Edit my profile
+      </button>
+    </>
+  )
+}
+
+function Pings(props: { onAccepted: (orderId: string) => void }) {
+  const [pings, setPings] = useState<Ping[]>([])
+  const [error, setError] = useState('')
+  const [now, setNow] = useState(() => Date.now())
+  const load = useCallback(() => {
+    api.listPings().then(
+      (r) => {
+        setPings(r.pings)
+        setError('')
+      },
+      (e: ApiError) => setError(e.message),
+    )
+  }, [])
+  useEffect(() => {
+    load()
+    const refresh = setInterval(load, REFRESH_MS)
+    const tick = setInterval(() => setNow(Date.now()), 1_000)
+    return () => {
+      clearInterval(refresh)
+      clearInterval(tick)
+    }
+  }, [load])
+
+  const live = pings.filter((p) => Date.parse(p.expiresAt) > now) // FR-3.3: gone after 15 minutes
+
+  return (
+    <section className="card">
+      <h1>Deliveries near you</h1>
+      {error && <p className="error">{error}</p>}
+      {live.length === 0 && <p className="hint">No deliveries for you right now. This page checks for new ones.</p>}
+      {live.map((p) => (
+        <PingCard key={p.pingId} ping={p} now={now} onAccepted={props.onAccepted} onDismissed={load} onError={setError} />
+      ))}
+    </section>
+  )
+}
+
+function PingCard(props: {
+  ping: Ping
+  now: number
+  onAccepted: (orderId: string) => void
+  onDismissed: () => void
+  onError: (m: string) => void
+}) {
+  const { ping: p } = props
+  const [busy, setBusy] = useState(false)
+  const left = Math.max(0, Math.round((Date.parse(p.expiresAt) - props.now) / 1000))
+
+  async function act(kind: 'accept' | 'dismiss') {
+    setBusy(true)
+    try {
+      if (kind === 'accept') {
+        await api.acceptPing(p.orderId, p.pingId)
+        props.onAccepted(p.orderId)
+      } else {
+        await api.dismissPing(p.orderId)
+        props.onDismissed()
+      }
+    } catch (e) {
+      props.onError((e as ApiError).message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <article className="ping">
+      <p>
+        <strong>{p.warehouseArea}</strong> → <strong>{p.shelterArea}</strong>
+      </p>
+      <p className="hint">
+        {p.stayToWarehouseKm} km to the warehouse, then {p.tripKm} km · {p.weightKg} kg, {p.pieceCount} pieces
+      </p>
+      <p className="hint">
+        Answer within {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+      </p>
+      <div className="row">
+        <button type="button" disabled={busy} onClick={() => act('accept')}>
+          Accept
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => act('dismiss')}>
+          Dismiss
+        </button>
+      </div>
+    </article>
+  )
+}
+
+function Waiting(props: { orderId: string; onDone: () => void }) {
+  const [status, setStatus] = useState<AcceptStatus>('pending')
+  useEffect(() => {
+    if (status !== 'pending') return
+    const timer = setInterval(() => {
+      api.pingStatus(props.orderId).then((r) => setStatus(r.status), () => undefined) // keep polling through blips
+    }, STATUS_MS)
+    return () => clearInterval(timer)
+  }, [props.orderId, status])
+
+  return (
+    <section className="card">
+      {status === 'pending' && (
+        <>
+          <h1>Waiting for confirmation</h1>
+          <p className="hint">Checking that nobody else took this delivery first.</p>
+        </>
+      )}
+      {status === 'won' && (
+        <>
+          <h1>Confirmed</h1>
+          <p>This delivery is yours. The warehouse and shelter details come next, under My orders.</p>
+        </>
+      )}
+      {status === 'lost' && (
+        <>
+          <h1>Already taken</h1>
+          <p>Another volunteer has taken this order.</p>
+        </>
+      )}
+      {status !== 'pending' && (
+        <button type="button" onClick={props.onDone}>
+          Back to deliveries
+        </button>
+      )}
+    </section>
+  )
+}

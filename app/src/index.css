@@ -189,7 +189,8 @@ button.link {
   font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
   letter-spacing: 0.05em;
 }
-.request {
+.request,
+.ping {
   border-top: 1px solid var(--border);
   padding-top: 12px;
   display: flex;
