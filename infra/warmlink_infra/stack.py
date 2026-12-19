@@ -2,7 +2,7 @@
 
 import json
 
-from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack, TimeZone
+from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, TimeZone
 from aws_cdk import aws_apigatewayv2 as apigw
 from aws_cdk import aws_apigatewayv2_authorizers as authorizers
 from aws_cdk import aws_apigatewayv2_integrations as integrations
@@ -320,6 +320,40 @@ class WarmLinkStack(Stack):
         # One message per call: with FIFO, a failure must stop that order's later accepts, which batch size 1 gives.
         processor.add_event_source(sources.SqsEventSource(accepts, batch_size=1, report_batch_item_failures=True))
 
+        # Agent-3 (HLD L15): one-off round timers call it when a ping window closes; a 30-min sweep catches lost ones.
+        name = f"warmlink-{env_name}-Agent3"
+        arn = self.format_arn(service="lambda", resource="function", resource_name=name, arn_format=ArnFormat.COLON_RESOURCE_NAME)
+        timer_role = iam.Role(self, "RoundTimerRole", assumed_by=iam.ServicePrincipal("scheduler.amazonaws.com"),
+                              description="EventBridge Scheduler round timers invoke Agent-3")
+        prefix = f"warmlink-{env_name}-r-"
+        self._timer_env = {"TIMER_PREFIX": prefix, "AGENT3_ARN": arn, "SCHEDULER_ROLE_ARN": timer_role.role_arn}
+        self._timer_policy = [
+            iam.PolicyStatement(actions=["scheduler:CreateSchedule"], resources=[
+                self.format_arn(service="scheduler", resource="schedule", resource_name=f"default/{prefix}*")]),
+            iam.PolicyStatement(actions=["iam:PassRole"], resources=[timer_role.role_arn]),
+        ]
+        agent3 = self._function("Agent3", "warmlink.matching.agent3.handler", env_name, removal, self._timer_env,
+                                timeout=Duration.minutes(5))
+        timer_role.add_to_policy(iam.PolicyStatement(actions=["lambda:InvokeFunction"], resources=[agent3.function_arn]))
+        for name_ in ("Users", "TripCounters"):
+            t[name_].grant_read_data(agent3)
+        for name_ in ("Orders", "Pings", "Notifications", "Bundles", "Requests"):
+            t[name_].grant_read_write_data(agent3)
+        for fn in (agent2, agent3):
+            self._can_set_timers(fn)
+        scheduler.Schedule(
+            self, "StuckRoundSweep", schedule_name=f"warmlink-{env_name}-stuck-round-sweep",
+            description="Agent-3 closes rounds whose timer never fired",
+            schedule=scheduler.ScheduleExpression.rate(Duration.minutes(30)),
+            target=targets.LambdaInvoke(agent3, input=scheduler.ScheduleTargetInput.from_object({"sweep": True}), retry_attempts=2),
+        )
+
+    def _can_set_timers(self, fn: lambda_.Function) -> None:
+        for k, v in self._timer_env.items():
+            fn.add_environment(k, v)
+        for statement in self._timer_policy:
+            fn.add_to_role_policy(statement)
+
     def _delivery(self, env_name: str, removal: RemovalPolicy) -> None:
         """HLD L5 delivery steps, L6/L7 delivery views and L9 location, in one Lambda; the tracker for DF-2."""
         t = self.tables
@@ -335,6 +369,7 @@ class WarmLinkStack(Stack):
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["geo:BatchUpdateDevicePosition", "geo:GetDevicePosition"], resources=[tracker.attr_arn],
         ))
+        self._can_set_timers(fn)  # a volunteer cancel re-enters the round (FR-8.7)
         get, post = apigw.HttpMethod.GET, apigw.HttpMethod.POST
         steps = ("reached-warehouse", "goods-received", "reached-shelter", "goods-delivered", "otp", "cancel",
                  "volunteer-reached", "goods-given", "otp/regenerate")
