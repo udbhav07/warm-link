@@ -243,6 +243,7 @@ class Order(Contract):
     accepted_at: datetime | None = None
     deadline: datetime | None = None  # FR-3.8, set on accept
     completed_at: datetime | None = None  # correct OTP (DF-11); history is sorted by it
+    unassigned_reason: str | None = None  # after_round_4 or quiet_hours (FR-8.5, FR-8.6)
     otp_hash: str | None = None  # only a hash, never the code (FR-5.7)
     otp_expires_at: datetime | None = None
     otp_attempts: int = Field(default=0, ge=0)

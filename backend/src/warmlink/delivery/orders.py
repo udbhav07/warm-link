@@ -7,12 +7,14 @@ Handed over, a correct OTP moves Handed over to Delivered (FR-4.5).
 
 import hashlib
 import hmac
+import logging
 import secrets
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
 from botocore.exceptions import ClientError
 
+from warmlink.matching import timers
 from warmlink.matching.rules import ist_date
 from warmlink.shared import db
 from warmlink.shared.config import DEFAULTS
@@ -20,6 +22,8 @@ from warmlink.shared.enums import Actor, OrderStatus as S
 from warmlink.shared.http import ApiError
 from warmlink.shared.models import AuditEntry, Notification, Order
 from warmlink.shared.transitions import BEFORE_GOODS_GIVEN, can_transition
+
+log = logging.getLogger()
 
 # The volunteer is out on a trip: tracking runs and a new trip can't start (FR-9.2).
 ON_TRIP = (S.TRIP_STARTED, S.AT_WAREHOUSE, S.WH_VOLUNTEER_REACHED, S.GOODS_GIVEN, S.GOODS_RECEIVED, S.AT_SHELTER,
@@ -126,10 +130,13 @@ def volunteer_cancel(order: Order, reason: str, at: datetime) -> None:
         "ConditionExpression": "confirmedTrips > :zero",
         "ExpressionAttributeValues": {":one": 1, ":zero": 0},
     }}
-    # shortcut: the order rejoins its round with no new timer; Agent-3 (step 6) re-pings and moves rounds on.
     advance(order, S.AWAITING_VOLUNTEER, Actor.VOLUNTEER,
-            remove="volunteerId, tripId, acceptedAt, deadline, gpsUnverifiedWarehouse, gpsUnverifiedShelter",
+            remove="volunteerId, tripId, acceptedAt, deadline, gpsUnverifiedWarehouse, gpsUnverifiedShelter, roundStartedAt",
             values={}, also=[trip_back])
+    try:  # FR-8.7: the same band again with a fresh window; a lost timer is caught by Agent-3's sweep
+        timers.round_timer(order.order_id, order.round or 1, at + timers.SOON, started_at=None, action="reenter")
+    except Exception:
+        log.exception("re-entry timer for %s not created; the sweep will pick it up", order.order_id)
     audit(order, order.volunteer_id or "", "volunteer_cancel", at, to=S.AWAITING_VOLUNTEER, note=reason)
     notify(order.warehouse_id, "order_cancelled", f"The volunteer cancelled delivery {order.order_id}: {reason}",
            order.order_id, at)

@@ -13,6 +13,7 @@ import boto3
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
+from warmlink.matching import timers
 from warmlink.matching.rules import Fit, fit, ist_date, quiet
 from warmlink.shared import db
 from warmlink.shared.config import DEFAULTS
@@ -156,7 +157,10 @@ def round1(run_id: str, at: datetime | None = None) -> dict:
         chosen = choose(order, places, vols, 1, at, already_pinged(order.order_id), trip_cache)
         n = send_pings(order, chosen, 1, at)
         pings += n
-        # A round with nobody eligible moves on at once (FR-8.3); Agent-3 owns that from build step 6.
+        try:  # Agent-3 closes the round; with nobody eligible, almost at once (FR-8.3)
+            timers.after_pings(order.order_id, 1, at, n)
+        except Exception:
+            log.exception(json.dumps({"event": "round_timer_failed", "orderId": order.order_id}))  # the sweep closes it
         log.info(json.dumps({"event": "round_started", "orderId": order.order_id, "round": 1, "pings": n}))
     return {"runId": run_id, "orders": len(todo), "pings": pings}
 

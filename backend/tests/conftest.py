@@ -18,6 +18,9 @@ def ddb(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("TABLE_PREFIX", "warmlink-test-")
+    monkeypatch.setenv("TIMER_PREFIX", "warmlink-test-r-")  # round timers (matching/timers.py) go to moto's Scheduler
+    monkeypatch.setenv("AGENT3_ARN", "arn:aws:lambda:ap-south-1:123456789012:function:warmlink-test-Agent3")
+    monkeypatch.setenv("SCHEDULER_ROLE_ARN", "arn:aws:iam::123456789012:role/warmlink-test-timers")
     with mock_aws():
         db._resource.cache_clear()
         client = boto3.client("dynamodb")
