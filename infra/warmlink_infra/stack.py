@@ -323,7 +323,8 @@ class WarmLinkStack(Stack):
         # Agent-3 (HLD L15): one-off round timers call it when a ping window closes; a 30-min sweep catches lost ones.
         name = f"warmlink-{env_name}-Agent3"
         arn = self.format_arn(service="lambda", resource="function", resource_name=name, arn_format=ArnFormat.COLON_RESOURCE_NAME)
-        timer_role = iam.Role(self, "RoundTimerRole", assumed_by=iam.ServicePrincipal("scheduler.amazonaws.com"),
+        timer_role = iam.Role(self, "RoundTimerRole", assumed_by=iam.ServicePrincipal(
+                                  "scheduler.amazonaws.com", conditions={"StringEquals": {"aws:SourceAccount": self.account}}),
                               description="EventBridge Scheduler round timers invoke Agent-3")
         prefix = f"warmlink-{env_name}-r-"
         self._timer_env = {"TIMER_PREFIX": prefix, "AGENT3_ARN": arn, "SCHEDULER_ROLE_ARN": timer_role.role_arn}
