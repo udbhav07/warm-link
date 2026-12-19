@@ -40,7 +40,7 @@ def template_reason(inst: Instance, box: Box, lines_by_key: dict) -> str:
     return f"{shelter}: {', '.join(parts)}; default pick, stock at {warehouse}, {km:.1f} km"[:500]
 
 
-def build_orders(inst: Instance, run_id: str, boxes: list[Box], now: datetime) -> list[Order]:
+def build_orders(inst: Instance, run_id: str, boxes: list[Box], now: datetime, id_prefix: str | None = None) -> list[Order]:
     lines_by_key = {line.key: line for line in inst.lines}
     orders = []
     for n, box in enumerate(boxes, start=1):
@@ -52,7 +52,7 @@ def build_orders(inst: Instance, run_id: str, boxes: list[Box], now: datetime) -
                 prefs.append(pref.model_copy(update={"qty": min(pref.qty, packed)}))
         orders.append(
             Order(
-                order_id=order_id(run_id, n),
+                order_id=order_id(id_prefix or run_id, n),
                 run_id=run_id,
                 warehouse_id=box.warehouse_id,
                 shelter_id=box.shelter_id,
@@ -66,14 +66,19 @@ def build_orders(inst: Instance, run_id: str, boxes: list[Box], now: datetime) -
     return orders
 
 
-def plan_instance(inst: Instance, run_id: str, now: datetime, picks: list[Pick] | None = None) -> InstancePlan:
+def plan_instance(
+    inst: Instance, run_id: str, now: datetime, picks: list[Pick] | None = None, id_prefix: str | None = None
+) -> InstancePlan:
+    """id_prefix keeps order IDs unique across a run's instances (e.g. "run#2" gives "run#2#1")."""
     ranked = rank(inst)
     packed = pack(inst, picks if picks is not None else ranked.picks)
-    orders = build_orders(inst, run_id, packed.boxes, now)
+    orders = build_orders(inst, run_id, packed.boxes, now, id_prefix)
     errors = check(inst, orders)
     if errors:
         raise RunFailed("; ".join(errors))
-    still_open = dict(ranked.still_open)
-    for key, qty in packed.unpacked.items():
-        still_open[key] = still_open.get(key, 0) + qty
-    return InstancePlan(orders, still_open, ranked.trace)
+    # From the orders actually built, so supplied (AI) picks that cover less than rank's are reported too.
+    still_open = {line.key: line.open_qty for line in inst.lines}
+    for order in orders:
+        for ol in order.lines:
+            still_open[(ol.request_id, ol.line_no)] -= ol.qty
+    return InstancePlan(orders, {k: q for k, q in still_open.items() if q > 0}, ranked.trace)

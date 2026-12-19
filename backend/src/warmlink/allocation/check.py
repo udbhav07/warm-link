@@ -13,6 +13,8 @@ def check(inst: Instance, orders: list[Order]) -> list[str]:
     owner = {b.bundle_id: row.warehouse_id for row in inst.stock for b in row.bundles}
     available = {b.bundle_id: b.available for row in inst.stock for b in row.bundles}
     open_qty = {line.key: line.open_qty for line in inst.lines}
+    line_of = {line.key: line for line in inst.lines}
+    item_of = {b.bundle_id: row.item for row in inst.stock for b in row.bundles}
     used: dict[str, int] = {}
     asked: dict[tuple[str, int], int] = {}
     for order in orders:
@@ -22,6 +24,11 @@ def check(inst: Instance, orders: list[Order]) -> list[str]:
                 errors.append(f"{order.order_id}: bundle {line.bundle_id} is not stock at {order.warehouse_id}")
             used[line.bundle_id] = used.get(line.bundle_id, 0) + line.qty
             key = (line.request_id, line.line_no)
+            wanted = line_of.get(key)
+            if wanted is None or wanted.shelter_id != order.shelter_id:
+                errors.append(f"{order.order_id}: request {key[0]} line {key[1]} is not an open line of {order.shelter_id}")
+            elif item_of.get(line.bundle_id) not in (None, wanted.item):
+                errors.append(f"{order.order_id}: bundle {line.bundle_id} doesn't match request {key[0]} line {key[1]} (size must match exactly)")
             asked[key] = asked.get(key, 0) + line.qty
         supply = inst.supply.get(pair)
         if supply is None or supply.count == 0:

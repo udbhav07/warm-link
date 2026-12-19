@@ -272,3 +272,61 @@ def test_bad_picks_fail_the_run_instead_of_saving(assignment):
     picks[0].qty += 50  # more than the line has open
     with pytest.raises(RunFailed):
         plan_instance(assignment, "run1", NOW, picks=picks)
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+def test_a_line_with_no_stock_doesnt_cost_its_shelter_the_pass_a_turn():
+    """S's urgent blankets line has no stock anywhere; S must still get one shirt before T gets a second."""
+    i = inst(
+        [line("S", "RS", 1, 5, 5, BLANKET), line("S", "RS", 2, 5, 3), line("T", "RT", 1, 5, 4)],
+        [row("W", SHIRT, 0.3, ("AAAAA2", 2))],
+        {("W", "S"): Supply((10,)), ("W", "T"): Supply((10,))},
+        shelters=("S", "T"),
+    )
+    result = rank(i)
+    assert sorted((p.shelter_id, p.qty) for p in result.picks) == [("S", 1), ("T", 1)]
+    assert result.still_open[("RS", 1)] == 5  # the unreachable line stays fully open
+
+
+def test_check_rejects_a_line_billed_to_another_shelter_or_the_wrong_item(assignment):
+    orders = plan_instance(assignment, "run1", NOW).orders
+    o = orders[0]
+    other = next(l for l in assignment.lines if l.shelter_id != o.shelter_id)
+    stolen = o.model_copy(update={"lines": [o.lines[0].model_copy(update={"request_id": other.request_id, "line_no": other.line_no})]})
+    assert any("not an open line of" in e for e in check(assignment, [stolen]))
+
+
+def test_check_rejects_a_bundle_of_the_wrong_item():
+    i = inst(
+        [line("X", "RX", 1, 2, 5, BLANKET), line("X", "RX", 2, 2, 3)],
+        [row("W", SHIRT, 0.3, ("AAAAA2", 5)), row("W", BLANKET, 2.0, ("AAAAA3", 5))],
+        {("W", "X"): Supply((10,))},
+        shelters=("X",),
+    )
+    o = plan_instance(i, "run1", NOW).orders[0]
+    shirt = next(l for l in o.lines if l.bundle_id == "AAAAA2")
+    swapped = o.model_copy(update={"lines": [shirt.model_copy(update={"line_no": 1})], "weight_kg": round(shirt.qty * 0.3, 3)})
+    assert any("size must match" in e for e in check(i, [swapped]))
+
+
+def test_a_split_never_makes_an_island_without_a_warehouse():
+    """One hub, six shelters, limit four: shelters cut off from the hub are left out, not sent to an empty instance."""
+    lines = [line(f"S{k}", f"R{k}", 1, 1, 3) for k in range(6)]
+    i = Instance(
+        warehouses={"W": A}, shelters={f"S{k}": B for k in range(6)}, lines=lines,
+        stock=[row("W", SHIRT, 0.3, ("AAAAA2", 50))], supply={("W", f"S{k}"): Supply((10,)) for k in range(6)}, names={},
+    )
+    plan = build_islands(i, max_shelters=4)
+    assert all(isl.warehouses for isl in plan.islands)
+    assert sum(len(isl.shelters) for isl in plan.islands) + len(plan.left_out) == 6
+
+
+def test_still_open_follows_the_picks_actually_used(assignment):
+    fewer = rank(assignment).picks[1:]
+    dropped = rank(assignment).picks[0]
+    plan = plan_instance(assignment, "run1", NOW, picks=fewer)
+    default = plan_instance(assignment, "run1", NOW)
+    key = (dropped.request_id, dropped.line_no)
+    assert plan.still_open.get(key, 0) == default.still_open.get(key, 0) + dropped.qty

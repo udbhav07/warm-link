@@ -69,8 +69,10 @@ def build_islands(inst: Instance, max_shelters: int) -> IslandPlan:
                 cut.append((w[1], s[1]))
         for part in parts:
             shelters = frozenset(n for kind, n in part if kind == "S")
-            if shelters:  # a warehouse-only piece has nobody to send to
-                islands.append(Island(shelters, frozenset(n for kind, n in part if kind == "W")))
+            warehouses = frozenset(n for kind, n in part if kind == "W")
+            # A piece without both sides can't allocate anything; its shelters fall into left_out below.
+            if shelters and warehouses:
+                islands.append(Island(shelters, warehouses))
     linked = {s for i in islands for s in i.shelters}
     left_out = sorted({line.shelter_id for line in inst.lines} - linked)
     islands.sort(key=lambda i: min(i.shelters))

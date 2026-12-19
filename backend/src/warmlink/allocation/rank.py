@@ -40,10 +40,6 @@ def rank(
     w_urgency, w_days, w_fill = weights
     left = {row.key: row.available for row in inst.stock}
     need = {line.key: line.open_qty for line in inst.lines}
-    demand: dict[str, int] = {}
-    for line in inst.lines:
-        demand[line.shelter_id] = demand.get(line.shelter_id, 0) + line.open_qty
-    got = dict.fromkeys(demand, 0)
     taken: dict[tuple, int] = {}  # (shelter, request, line_no, warehouse, row key) -> qty
     rows = {row.key: row for row in inst.stock}
     trace: list[str] = []
@@ -58,6 +54,14 @@ def rank(
         ok.sort(key=lambda r: (cost(r.warehouse_id, line.shelter_id), inst.distance((r.warehouse_id, line.shelter_id)), r.warehouse_id, r.type or ""))
         candidates[line.key] = ok
 
+    # FR-7.1: lines with no reachable stock are left out of ranking (they stay Open), so they can't take a shelter's
+    # Pass A turn, set its Pass A order, or dilute its fill ratio.
+    lines = [line for line in inst.lines if candidates[line.key]]
+    demand: dict[str, int] = {}
+    for line in lines:
+        demand[line.shelter_id] = demand.get(line.shelter_id, 0) + line.open_qty
+    got = dict.fromkeys(demand, 0)
+
     def source(line: Line) -> StockRow | None:
         return next((r for r in candidates[line.key] if left[r.key] > 0), None)
 
@@ -68,9 +72,9 @@ def rank(
         k = (line.shelter_id, line.request_id, line.line_no, row.warehouse_id, row.key)
         taken[k] = taken.get(k, 0) + 1
 
-    days = {line.key: min(line.days_waiting, days_cap) for line in inst.lines}
+    days = {line.key: min(line.days_waiting, days_cap) for line in lines}
     by_shelter: dict[str, list[Line]] = {}
-    for line in inst.lines:
+    for line in lines:
         by_shelter.setdefault(line.shelter_id, []).append(line)
 
     # Pass A: shelters by top urgency, then longest wait, then ID; each takes its most urgent line.
@@ -79,7 +83,7 @@ def rank(
         key=lambda s: (-max(l.urgency for l in by_shelter[s]), -max(days[l.key] for l in by_shelter[s]), s),
     )
     for s in order_a:
-        line = min(by_shelter[s], key=lambda l: (-l.urgency, -days[l.key], l.request_id, l.line_no))
+        line = min(by_shelter[s], key=lambda l: (-l.urgency, l.request_id, l.line_no))  # ties: lowest line number
         row = source(line)
         if row:
             give(line, row)
@@ -90,7 +94,7 @@ def rank(
     # Pass B: one piece at a time by priority; ties by longer wait, shelter ID, request, line.
     while True:
         best = None
-        for line in inst.lines:
+        for line in lines:
             if need[line.key] <= 0 or source(line) is None:
                 continue
             fill = got[line.shelter_id] / demand[line.shelter_id]
