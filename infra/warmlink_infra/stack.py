@@ -244,7 +244,7 @@ class WarmLinkStack(Stack):
         t = self.tables
         instance_timeout = Duration.minutes(5)
         allocation = self._queue("allocation", env_name, visibility=Duration.minutes(30))  # well over the Lambda timeout
-        round1 = self._round1 = self._queue("round1", env_name, visibility=Duration.minutes(5))
+        round1 = self._round1 = self._queue("round1", env_name, visibility=Duration.minutes(30))  # over Agent-2's timeout
 
         start = self._function(
             "AllocationStart", "warmlink.allocation.run.start_handler", env_name, removal,
@@ -286,7 +286,7 @@ class WarmLinkStack(Stack):
 
         agent2 = self._function(
             "Agent2", "warmlink.matching.agent2.handler", env_name, removal,
-            {"ROUND1_QUEUE_URL": round1.queue_url}, timeout=Duration.minutes(1),
+            {"ROUND1_QUEUE_URL": round1.queue_url}, timeout=Duration.minutes(5),
         )
         for name in ("Users", "TripCounters", "AgentRuns"):
             t[name].grant_read_data(agent2)
