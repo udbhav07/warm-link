@@ -144,9 +144,14 @@ def reset(base: str) -> dict:
         if u["role"] == "warehouse":
             bundles = _query("Bundles", "warehouseId", sub)
             _delete("Config", [{"pk": f"bundle#{b['bundleId']}"} for b in bundles], "pk")
+            for bid in (b["bundleId"] for b in bundles):  # flag_handled entries (FR-6.5)
+                done["audit"] = done.get("audit", 0) + _delete("AuditLog", _query("AuditLog", "entityId", bid), "entityId", "ts")
             done["bundles"] = done.get("bundles", 0) + _delete("Bundles", bundles, "warehouseId", "bundleId")
         if u["role"] == "shelter":
-            done["requests"] = done.get("requests", 0) + _delete("Requests", _query("Requests", "shelterId", sub), "shelterId", "requestId")
+            requests = _query("Requests", "shelterId", sub)
+            for rid in (r["requestId"] for r in requests):  # flag_handled entries (FR-6.5)
+                done["audit"] = done.get("audit", 0) + _delete("AuditLog", _query("AuditLog", "entityId", rid), "entityId", "ts")
+            done["requests"] = done.get("requests", 0) + _delete("Requests", requests, "shelterId", "requestId")
         if u["role"] == "volunteer":
             _delete("TripCounters", _query("TripCounters", "volunteerId", sub), "volunteerId", "date")
             try:

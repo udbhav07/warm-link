@@ -4,7 +4,8 @@ cancelling a delivery and marking Unresolved goods lost (FR-6.5).
 shortcut: every view scans its tables, fine at hackathon size; add status and run indexes before real use.
 """
 
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
+from botocore.exceptions import ClientError
 
 from warmlink.allocation import coldsnap
 from warmlink.delivery import orders as delivery
@@ -12,7 +13,7 @@ from warmlink.shared import api, db
 from warmlink.shared.enums import OrderStatus as S
 from warmlink.shared.enums import Role
 from warmlink.shared.http import ApiError, api_handler, caller, parse, respond
-from warmlink.shared.models import AgentRun, Bundle, Order, Request, User
+from warmlink.shared.models import AgentRun, AuditEntry, Bundle, Order, Request, User
 
 ACTIVE = {S.CONFIRMED, S.TRIP_STARTED, S.AT_WAREHOUSE, S.WH_VOLUNTEER_REACHED, S.GOODS_GIVEN, S.GOODS_RECEIVED,
           S.AT_SHELTER, S.SHELTER_VOLUNTEER_REACHED, S.AWAITING_OTP}
@@ -101,6 +102,15 @@ def run_detail(run_id: str) -> api.AdminRunDetail:
 
 
 FLAGGED = {S.OTP_FLAGGED: "otp_lockout", S.EXPIRED: "no_show", S.UNASSIGNED: "unassigned", S.UNRESOLVED: "unresolved"}
+# Flags Admin can dismiss: the record stays, nothing else to do. OTP lockouts and Unresolved goods need an action
+# (cancel, Goods returned, Mark lost) and clear when it's taken; weather and cold snaps clear themselves.
+HANDLEABLE = {"problem_report": "Orders", "no_show": "Orders", "unassigned": "Orders", "gps_unverified": "Orders",
+              "weight_estimate": "Bundles", "urgency_read": "Requests"}
+
+
+def _flag(flags: list, row, **kw) -> None:
+    if kw["kind"] not in row.handled_flags:
+        flags.append(api.AdminFlag(can_handle=kw["kind"] in HANDLEABLE, **kw))
 
 
 def list_flags() -> api.AdminFlagList:
@@ -115,24 +125,54 @@ def list_flags() -> api.AdminFlagList:
     for o in _orders():
         where = f"{name(o.warehouse_id)} to {name(o.shelter_id)}"
         if o.problem:
-            flags.append(api.AdminFlag(kind="problem_report", entity_id=o.order_id, place=where, note=o.problem))
+            _flag(flags, o, kind="problem_report", entity_id=o.order_id, place=where, note=o.problem)
         if o.status in FLAGGED:
             note = {"otp_lockout": f"{o.otp_attempts} wrong delivery codes", "no_show": f"{name(o.volunteer_id)} didn't pick up",
                     "unassigned": f"No volunteer ({o.unassigned_reason or 'after round 4'})",
                     "unresolved": "Cancelled after Goods given: waiting for Goods returned"}[FLAGGED[o.status]]
-            flags.append(api.AdminFlag(kind=FLAGGED[o.status], entity_id=o.order_id, place=where, note=note))
+            _flag(flags, o, kind=FLAGGED[o.status], entity_id=o.order_id, place=where, note=note)
         elif o.status in ACTIVE and (o.gps_unverified_warehouse or o.gps_unverified_shelter):
-            flags.append(api.AdminFlag(kind="gps_unverified", entity_id=o.order_id, place=where,
-                                       note=f"{name(o.volunteer_id)} used I'm here"))
+            _flag(flags, o, kind="gps_unverified", entity_id=o.order_id, place=where, note=f"{name(o.volunteer_id)} used I'm here")
     for b in (Bundle.model_validate(db.from_ddb(i)) for i in db.all_pages(db.table("Bundles").scan)):
         if b.weight_flagged:
-            flags.append(api.AdminFlag(kind="weight_estimate", entity_id=b.bundle_id, place=name(b.warehouse_id),
-                                       note="Weight is the category mid-range: the estimate failed"))
+            _flag(flags, b, kind="weight_estimate", entity_id=b.bundle_id, place=name(b.warehouse_id),
+                  note="Weight is the category mid-range: the estimate failed")
     for r in (Request.model_validate(db.from_ddb(i)) for i in db.all_pages(db.table("Requests").scan)):
         if r.read_flagged:
-            flags.append(api.AdminFlag(kind="urgency_read", entity_id=r.request_id, place=name(r.shelter_id),
-                                       note="Urgency defaulted to 3: reading the instructions failed"))
+            _flag(flags, r, kind="urgency_read", entity_id=r.request_id, place=name(r.shelter_id),
+                  note="Urgency defaulted to 3: reading the instructions failed")
     return api.AdminFlagList(flags=flags)
+
+
+def _row_key(table: str, entity_id: str) -> dict | None:
+    if table == "Orders":
+        return {"orderId": entity_id} if db.table("Orders").get_item(Key={"orderId": entity_id}).get("Item") else None
+    if table == "Bundles":
+        items = db.table("Bundles").query(IndexName="byBundleId", KeyConditionExpression=Key("bundleId").eq(entity_id))["Items"]
+        return {"warehouseId": items[0]["warehouseId"], "bundleId": entity_id} if items else None
+    items = db.all_pages(db.table("Requests").scan, FilterExpression=Attr("requestId").eq(entity_id))  # shortcut: scan, fine at demo size
+    return {"shelterId": items[0]["shelterId"], "requestId": entity_id} if items else None
+
+
+def mark_handled(kind: str, entity_id: str, admin_id: str, at) -> None:
+    """Hides the flag from the Flags tab for good; the audit log keeps who handled it and when. shortcut: a bundle or
+    request edit racing this can drop the mark, so the flag shows again and is handled again."""
+    table = HANDLEABLE[kind]
+    key = _row_key(table, entity_id)
+    if key is None:
+        raise ApiError(404, "not_found", "That flag's order, bundle or request no longer exists.")
+    try:
+        db.table(table).update_item(
+            Key=key, UpdateExpression="SET handledFlags = list_append(if_not_exists(handledFlags, :none), :k)",
+            ConditionExpression="attribute_not_exists(handledFlags) OR NOT contains(handledFlags, :kind)",
+            ExpressionAttributeValues={":none": [], ":k": [kind], ":kind": kind},
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return  # already handled: a double tap is fine
+        raise
+    db.table("AuditLog").put_item(Item=db.to_ddb(AuditEntry(entity_id=entity_id, ts=at, actor_id=admin_id,
+                                                             action="flag_handled", note=kind).to_item()))
 
 
 @api_handler
@@ -149,6 +189,10 @@ def handler(event: dict) -> dict:
     if route == "GET /admin/runs/{runId}":
         return respond(200, run_detail(event["pathParameters"]["runId"]))
     if route == "GET /admin/flags":
+        return respond(200, list_flags())
+    if route == "POST /admin/flags/handled":
+        body = parse(event, api.FlagHandledRequest)
+        mark_handled(body.kind, body.entity_id, me.user_id, delivery.now())
         return respond(200, list_flags())
     if route == "POST /admin/cold-snap":
         return respond(200, coldsnap.simulate(parse(event, api.ColdSnapRequest).district, delivery.now()))

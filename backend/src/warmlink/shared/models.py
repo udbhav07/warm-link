@@ -143,6 +143,7 @@ class Bundle(SizeChoice):
     lost_count: int = Field(default=0, ge=0)
     piece_weight_kg: float = Field(gt=0)
     weight_flagged: bool = False  # Bedrock estimate failed, mid-range used (FR-4.1)
+    handled_flags: list[str] = []  # Admin flag kinds marked handled on this row
     created_at: datetime
 
     @model_validator(mode="after")
@@ -198,6 +199,7 @@ class Request(Contract):
     lines: list[RequestLine] = Field(min_length=1)
     status: RequestStatus = RequestStatus.OPEN
     read_flagged: bool = False  # Bedrock read failed, defaults used (FR-5.2a)
+    handled_flags: list[str] = []
     # Bumped by every write (shelter edits, Agent-1 allocation); each writer conditions on the version it read.
     version: int = Field(default=0, ge=0)
     created_at: datetime
@@ -251,6 +253,7 @@ class Order(Contract):
     gps_unverified_shelter: bool = False
     problem: str | None = None  # the shelter's report on a completed delivery (FR-5.8)
     problem_at: datetime | None = None
+    handled_flags: list[str] = []
     created_at: datetime
 
     @model_validator(mode="after")

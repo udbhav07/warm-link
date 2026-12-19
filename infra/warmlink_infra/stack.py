@@ -255,7 +255,7 @@ class WarmLinkStack(Stack):
         self._routes("Admin", admin, {"/admin/orders": get, "/admin/requests": get, "/admin/runs": get,
                                       "/admin/runs/{runId}": get, "/admin/flags": get,
                                       "/admin/orders/{id}/cancel": post, "/admin/orders/{id}/mark-lost": post,
-                                      "/admin/cold-snap": post})
+                                      "/admin/cold-snap": post, "/admin/flags/handled": post})
 
     def _queue(self, name: str, env_name: str, visibility: Duration, fifo: bool = False) -> sqs.Queue:
         """Every queue gets a dead-letter queue after 3 failed attempts (plan §2.2). A FIFO queue needs a FIFO DLQ."""

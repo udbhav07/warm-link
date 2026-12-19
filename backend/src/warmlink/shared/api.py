@@ -389,6 +389,12 @@ class AdminFlag(Contract):
     entity_id: str  # order, bundle or request ID
     place: str
     note: str
+    can_handle: bool = False  # the rest clear themselves, or by an action (cancel, Goods returned)
+
+
+class FlagHandledRequest(Contract):
+    kind: Literal["problem_report", "no_show", "unassigned", "gps_unverified", "weight_estimate", "urgency_read"]
+    entity_id: str = Field(min_length=1, max_length=200)
 
 
 class AdminFlagList(Contract):

@@ -211,3 +211,34 @@ def test_a_blank_report_is_refused_and_the_warehouse_never_sees_reports(ran):
     event = {"routeKey": "GET /orders/{orderId}", "body": None, "pathParameters": {"orderId": o.order_id},
              "requestContext": {"authorizer": {"jwt": {"claims": {"sub": o.warehouse_id}}}}}
     assert json.loads(place_handler.handler(event, None)["body"]).get("problem") is None
+
+
+def handle(kind: str, entity_id: str, sub: str = "A1") -> dict:
+    event = {"routeKey": "POST /admin/flags/handled", "body": json.dumps({"kind": kind, "entityId": entity_id}),
+             "pathParameters": None, "requestContext": {"authorizer": {"jwt": {"claims": {"sub": sub}}}}}
+    r = handler.handler(event, None)
+    return {"status": r["statusCode"], "body": json.loads(r["body"])}
+
+
+def test_admin_marks_flags_handled_once_and_they_stay_hidden(ran):
+    o = first_order()
+    db.table("Orders").update_item(Key={"orderId": o.order_id}, UpdateExpression="SET #s = :s, unassignedReason = :r",
+                                   ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "unassigned", ":r": "x"})
+    b = db.table("Bundles").scan()["Items"][0]
+    db.table("Bundles").update_item(Key={"warehouseId": b["warehouseId"], "bundleId": b["bundleId"]}, UpdateExpression="SET weightFlagged = :t",
+                                    ExpressionAttributeValues={":t": True})
+    r = db.table("Requests").scan()["Items"][0]
+    db.table("Requests").update_item(Key={"shelterId": r["shelterId"], "requestId": r["requestId"]}, UpdateExpression="SET readFlagged = :t",
+                                     ExpressionAttributeValues={":t": True})
+    flags = {(f["kind"], f["entityId"]): f["canHandle"] for f in call("GET /admin/flags")["body"]["flags"]}
+    assert flags[("unassigned", o.order_id)] and flags[("weight_estimate", b["bundleId"])] and flags[("urgency_read", r["requestId"])]
+
+    for kind, eid in (("unassigned", o.order_id), ("weight_estimate", b["bundleId"]), ("urgency_read", r["requestId"])):
+        out = handle(kind, eid)
+        assert out["status"] == 200 and (kind, eid) not in {(f["kind"], f["entityId"]) for f in out["body"]["flags"]}
+        assert handle(kind, eid)["status"] == 200  # a double tap is fine
+    audit = db.table("AuditLog").scan()["Items"]
+    assert sum(a["action"] == "flag_handled" for a in audit) == 3  # once each, not per tap
+    assert handle("no_show", "nope")["status"] == 404
+    assert handle("unresolved", o.order_id)["status"] == 400  # needs Goods returned or Mark lost, not dismissal
+    assert handle("unassigned", o.order_id, sub="V02")["status"] == 403
