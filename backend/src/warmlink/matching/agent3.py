@@ -14,12 +14,12 @@ from datetime import UTC, datetime, timedelta
 from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
 
-from warmlink.delivery.orders import move_stock, notify
+from warmlink.delivery.orders import give_back, notify
 from warmlink.matching import agent2, timers
 from warmlink.matching.rules import quiet
 from warmlink.shared import db
-from warmlink.shared.enums import OrderStatus as S, RequestStatus
-from warmlink.shared.models import Order, Request, User
+from warmlink.shared.enums import OrderStatus as S
+from warmlink.shared.models import Order, User
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -113,54 +113,6 @@ def reenter(order_id: str, round_: int, at: datetime) -> str:
 
 
 # ---------------------------------------------------------------- giving an order up (FR-8.5, FR-8.6)
-
-
-def _release(request: Request, give: dict[int, int]) -> dict | None:
-    """Request lines back to Open, guarded by the version read; None when the shelter has cancelled it."""
-    if request.status == RequestStatus.CANCELLED:
-        return None  # shortcut: a cancelled request doesn't take the pieces back; they stay out of later runs
-    sets, values = [], {":v": request.version, ":v1": request.version + 1}
-    for i, line in enumerate(request.lines):
-        if line.line_no in give:
-            sets.append(f"#lines[{i}].openQty = :o{i}")
-            values[f":o{i}"] = min(line.qty, line.open_qty + give[line.line_no])
-    opened = all(values.get(f":o{i}", line.open_qty) == line.qty for i, line in enumerate(request.lines))
-    values[":st"] = (RequestStatus.OPEN if opened else RequestStatus.PARTLY_FULFILLED).value
-    return {"Update": {
-        "TableName": db.table("Requests").name, "Key": {"shelterId": request.shelter_id, "requestId": request.request_id},
-        "UpdateExpression": "SET " + ", ".join([*sets, "#status = :st", "version = :v1"]), "ConditionExpression": "version = :v",
-        "ExpressionAttributeNames": {"#lines": "lines", "#status": "status"}, "ExpressionAttributeValues": values,
-    }}
-
-
-def give_back(o: Order, order_update: dict) -> bool:
-    """One transaction: the order's own change, its pieces Reserved -> Available, its request lines back to Open.
-    False when the order's own condition failed (someone else moved it first)."""
-    give: dict[str, dict[int, int]] = {}
-    for line in o.lines:
-        give.setdefault(line.request_id, {})
-        give[line.request_id][line.line_no] = give[line.request_id].get(line.line_no, 0) + line.qty
-    for _attempt in range(3):  # a shelter edit can bump a request's version mid-way; read again and retry
-        stock = move_stock(o, "reservedCount", "availableCount")
-        items = [{"Update": order_update}, *stock]
-        for rid, lines in sorted(give.items()):
-            item = db.table("Requests").get_item(Key={"shelterId": o.shelter_id, "requestId": rid}, ConsistentRead=True).get("Item")
-            if item and (u := _release(Request.model_validate(db.from_ddb(item)), lines)):
-                items.append(u)
-        try:
-            db.table("Orders").meta.client.transact_write_items(TransactItems=items)
-            return True
-        except ClientError as e:
-            if e.response["Error"]["Code"] != "TransactionCanceledException":
-                raise
-            reasons = [r.get("Code") for r in e.response.get("CancellationReasons") or []]
-            if reasons and reasons[0] == "ConditionalCheckFailed":
-                return False
-            if "ConditionalCheckFailed" in reasons[1:1 + len(stock)]:
-                raise RuntimeError(f"{o.order_id}: a bundle no longer holds the reserved pieces") from e
-            if "ConditionalCheckFailed" not in reasons:
-                raise  # throttling and the like: the timer or sweep tries again
-    raise RuntimeError(f"could not release {o.order_id}: requests kept changing")
 
 
 def unassign(o: Order, at: datetime, why: str, *, expect_started: datetime | None) -> str:

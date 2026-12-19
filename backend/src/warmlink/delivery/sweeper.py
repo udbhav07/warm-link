@@ -11,8 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from boto3.dynamodb.conditions import Key
 
-from warmlink.delivery.orders import audit, notify
-from warmlink.matching.agent3 import give_back
+from warmlink.delivery.orders import audit, give_back, notify
 from warmlink.shared import db
 from warmlink.shared.enums import OrderStatus as S
 from warmlink.shared.models import Order

@@ -18,10 +18,10 @@ from warmlink.matching import timers
 from warmlink.matching.rules import ist_date
 from warmlink.shared import db, push
 from warmlink.shared.config import DEFAULTS
-from warmlink.shared.enums import Actor, OrderStatus as S
+from warmlink.shared.enums import Actor, OrderStatus as S, RequestStatus
 from warmlink.shared.http import ApiError
-from warmlink.shared.models import AuditEntry, Notification, Order
-from warmlink.shared.transitions import BEFORE_GOODS_GIVEN, can_transition
+from warmlink.shared.models import AuditEntry, Notification, Order, Request
+from warmlink.shared.transitions import AFTER_GOODS_GIVEN, BEFORE_GOODS_GIVEN, can_transition
 
 log = logging.getLogger()
 
@@ -103,6 +103,54 @@ def move_stock(order: Order, frm: str, to: str) -> list[dict]:
     ]
 
 
+def _release(request: Request, give: dict[int, int]) -> dict | None:
+    """Request lines back to Open, guarded by the version read; None when the shelter has cancelled it."""
+    if request.status == RequestStatus.CANCELLED:
+        return None  # shortcut: a cancelled request doesn't take the pieces back; they stay out of later runs
+    sets, values = [], {":v": request.version, ":v1": request.version + 1}
+    for i, line in enumerate(request.lines):
+        if line.line_no in give:
+            sets.append(f"#lines[{i}].openQty = :o{i}")
+            values[f":o{i}"] = min(line.qty, line.open_qty + give[line.line_no])
+    opened = all(values.get(f":o{i}", line.open_qty) == line.qty for i, line in enumerate(request.lines))
+    values[":st"] = (RequestStatus.OPEN if opened else RequestStatus.PARTLY_FULFILLED).value
+    return {"Update": {
+        "TableName": db.table("Requests").name, "Key": {"shelterId": request.shelter_id, "requestId": request.request_id},
+        "UpdateExpression": "SET " + ", ".join([*sets, "#status = :st", "version = :v1"]), "ConditionExpression": "version = :v",
+        "ExpressionAttributeNames": {"#lines": "lines", "#status": "status"}, "ExpressionAttributeValues": values,
+    }}
+
+
+def give_back(o: Order, order_update: dict, *, frm: str = "reservedCount", also: list[dict] | None = None) -> bool:
+    """One transaction: the order's own change, its pieces `frm` -> Available, its request lines back to Open, plus
+    `also` (a trip counter). False when the order's own condition failed (someone else moved it first)."""
+    give: dict[str, dict[int, int]] = {}
+    for line in o.lines:
+        give.setdefault(line.request_id, {})
+        give[line.request_id][line.line_no] = give[line.request_id].get(line.line_no, 0) + line.qty
+    for _attempt in range(3):  # a shelter edit can bump a request's version mid-way; read again and retry
+        stock = move_stock(o, frm, "availableCount")
+        items = [{"Update": order_update}, *stock, *(also or [])]
+        for rid, lines in sorted(give.items()):
+            item = db.table("Requests").get_item(Key={"shelterId": o.shelter_id, "requestId": rid}, ConsistentRead=True).get("Item")
+            if item and (u := _release(Request.model_validate(db.from_ddb(item)), lines)):
+                items.append(u)
+        try:
+            db.table("Orders").meta.client.transact_write_items(TransactItems=items)
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "TransactionCanceledException":
+                raise
+            reasons = [r.get("Code") for r in e.response.get("CancellationReasons") or []]
+            if reasons and reasons[0] == "ConditionalCheckFailed":
+                return False
+            if "ConditionalCheckFailed" in reasons[1:1 + len(stock)]:
+                raise RuntimeError(f"{o.order_id}: a bundle no longer holds the reserved pieces") from e
+            if "ConditionalCheckFailed" not in reasons:
+                raise  # throttling and the like: the timer or sweep tries again
+    raise RuntimeError(f"could not release {o.order_id}: requests kept changing")
+
+
 def notify(user_id: str, kind: str, text: str, order_id: str, at: datetime) -> None:
     note = Notification(user_id=user_id, ts=at, type=kind, text=text, order_id=order_id,
                         expires_at_epoch=int((at + timedelta(days=30)).timestamp()))
@@ -125,13 +173,7 @@ def volunteer_cancel(order: Order, reason: str, at: datetime) -> None:
     order was confirmed (FR-3.1)."""
     if order.status not in BEFORE_GOODS_GIVEN:
         raise ApiError(409, "too_late", "The goods are with you now. Call the shelter or Admin instead.")
-    day = ist_date(order.accepted_at) if order.accepted_at else ist_date(at)
-    trip_back = {"Update": {
-        "TableName": db.table("TripCounters").name, "Key": {"volunteerId": order.volunteer_id, "date": day},
-        "UpdateExpression": "SET confirmedTrips = confirmedTrips - :one",
-        "ConditionExpression": "confirmedTrips > :zero",
-        "ExpressionAttributeValues": {":one": 1, ":zero": 0},
-    }}
+    trip_back = _trip_back(order, at)
     advance(order, S.AWAITING_VOLUNTEER, Actor.VOLUNTEER,
             remove="volunteerId, tripId, acceptedAt, deadline, gpsUnverifiedWarehouse, gpsUnverifiedShelter, roundStartedAt",
             values={}, also=[trip_back])
@@ -142,6 +184,54 @@ def volunteer_cancel(order: Order, reason: str, at: datetime) -> None:
     audit(order, order.volunteer_id or "", "volunteer_cancel", at, to=S.AWAITING_VOLUNTEER, note=reason)
     notify(order.warehouse_id, "order_cancelled", f"The volunteer cancelled delivery {order.order_id}: {reason}",
            order.order_id, at)
+
+
+# ---------------------------------------------------------------- Admin cancel, Goods returned, Lost (FR-6.5, FR-4.5)
+
+
+def _trip_back(order: Order, at: datetime) -> dict:
+    day = ist_date(order.accepted_at) if order.accepted_at else ist_date(at)
+    return {"Update": {
+        "TableName": db.table("TripCounters").name, "Key": {"volunteerId": order.volunteer_id, "date": day},
+        "UpdateExpression": "SET confirmedTrips = confirmedTrips - :one",
+        "ConditionExpression": "confirmedTrips > :zero",
+        "ExpressionAttributeValues": {":one": 1, ":zero": 0},
+    }}
+
+
+def admin_cancel(order: Order, admin_id: str, reason: str, at: datetime) -> S:
+    """Before Goods given the pieces go back to Available and the request lines reopen, and the volunteer gets the
+    trip back (TRIP-1). After it the goods are with the volunteer, so they wait as Unresolved."""
+    if order.status in (S.AWAITING_VOLUNTEER, *BEFORE_GOODS_GIVEN):
+        to = S.CANCELLED
+        also = [_trip_back(order, at)] if order.volunteer_id else []
+        if not give_back(order, order_update(order, to, Actor.ADMIN), also=also):
+            raise _changed()
+    elif order.status in AFTER_GOODS_GIVEN:
+        to = S.UNRESOLVED
+        advance(order, to, Actor.ADMIN, also=move_stock(order, "handedOverCount", "unresolvedCount"))
+    else:
+        raise ApiError(409, "status_changed", "This delivery has already ended.")
+    audit(order, admin_id, "admin_cancel", at, to=to, note=reason)
+    text = f"Admin cancelled delivery {order.order_id}: {reason}"
+    for uid in {order.warehouse_id, order.shelter_id, order.volunteer_id} - {None}:
+        try:  # the cancel has committed; a failed notice must not undo the answer
+            notify(uid, "order_cancelled", text, order.order_id, at)
+        except Exception:
+            log.exception("cancel notice to %s failed", uid)
+    return to
+
+
+def goods_returned(order: Order, warehouse_id: str, at: datetime) -> None:
+    """The warehouse has the Unresolved goods back: Available again, and the request lines reopen."""
+    if not give_back(order, order_update(order, S.RETURNED, Actor.WAREHOUSE), frm="unresolvedCount"):
+        raise _changed()
+    audit(order, warehouse_id, "goods_returned", at, to=S.RETURNED)
+
+
+def mark_lost(order: Order, admin_id: str, at: datetime) -> None:
+    advance(order, S.LOST, Actor.ADMIN, also=move_stock(order, "unresolvedCount", "lostCount"))
+    audit(order, admin_id, "marked_lost", at, to=S.LOST)
 
 
 # ---------------------------------------------------------------- OTP (FR-5.7, DF-10, DF-11)

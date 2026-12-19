@@ -3,7 +3,7 @@ FR-3.9, DF-1 to DF-11, FR-4.8 to FR-4.11, FR-5.5 to FR-5.7).
 
 Volunteer   GET /me/orders, GET /me/history, POST /trips, POST /location,
             POST /orders/{orderId}/reached-warehouse | goods-received | reached-shelter | goods-delivered | otp | cancel
-Warehouse   GET /warehouse/orders, POST /orders/{orderId}/volunteer-reached | goods-given
+Warehouse   GET /warehouse/orders, POST /orders/{orderId}/volunteer-reached | goods-given | goods-returned
 Shelter     GET /shelter/deliveries, POST /orders/{orderId}/volunteer-reached, GET /orders/{orderId}/otp,
             POST /orders/{orderId}/otp/regenerate
 Both places GET /orders/{orderId}, GET /orders/{orderId}/location
@@ -218,6 +218,8 @@ def place_routes(event: dict, me: User, route: str, at: datetime) -> dict:
             orders.advance(o, S.WH_VOLUNTEER_REACHED, Actor.WAREHOUSE)  # FR-4.10
         else:
             orders.advance(o, S.SHELTER_VOLUNTEER_REACHED, Actor.SHELTER)  # FR-5.6
+    elif route == "POST /orders/{orderId}/goods-returned" and me.role == Role.WAREHOUSE:
+        orders.goods_returned(o, me.user_id, at)  # FR-6.5: Unresolved goods are back on the shelf
     elif route == "POST /orders/{orderId}/goods-given" and me.role == Role.WAREHOUSE:
         orders.advance(o, S.GOODS_GIVEN, Actor.WAREHOUSE, also=orders.move_stock(o, "reservedCount", "handedOverCount"))
     elif route in ("GET /orders/{orderId}/otp", "POST /orders/{orderId}/otp/regenerate") and me.role == Role.SHELTER:
