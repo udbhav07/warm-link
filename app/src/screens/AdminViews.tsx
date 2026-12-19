@@ -164,11 +164,23 @@ const KIND: Record<string, string> = {
 export function Flags() {
   const [flags, setFlags] = useState<AdminFlag[]>([])
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
   useEffect(() => {
     let live = true
     api.adminFlags().then((r) => live && setFlags(r.flags), (e: ApiError) => live && setError(e.message))
     return () => { live = false }
   }, [])
+  async function handled(f: AdminFlag) {
+    setBusy(f.kind + f.entityId)
+    setError('')
+    try {
+      setFlags((await api.handleFlag(f.kind, f.entityId)).flags)
+    } catch (e) {
+      setError((e as ApiError).message)
+    } finally {
+      setBusy('')
+    }
+  }
   return (
     <section className="card">
       <h1>Flags</h1>
@@ -181,6 +193,11 @@ export function Flags() {
               <strong>{KIND[f.kind] ?? f.kind}</strong> · {f.place}
               <div className="hint">{f.note} · {f.entityId}</div>
             </div>
+            {f.canHandle && (
+              <button type="button" className="secondary" disabled={busy !== ''} onClick={() => handled(f)}>
+                Mark handled
+              </button>
+            )}
           </li>
         ))}
       </ul>

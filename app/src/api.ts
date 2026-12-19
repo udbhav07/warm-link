@@ -149,7 +149,7 @@ export type AdminRun = {
   leftOut: string[]
   orderCount: number
 }
-export type AdminFlag = { kind: string; entityId: string; place: string; note: string }
+export type AdminFlag = { kind: string; entityId: string; place: string; note: string; canHandle: boolean }
 export type Position = { point: Point; ts: string }
 export type VolunteerStep = 'reached-warehouse' | 'goods-received' | 'reached-shelter' | 'goods-delivered'
 export type BundleInput = SizeChoice & { type?: string; count: number }
@@ -255,6 +255,7 @@ export const api = {
   adminMarkLost: (orderId: string) => call<AdminOrder>('POST', `/admin/orders/${encodeURIComponent(orderId)}/mark-lost`),
   simulateColdSnap: (district: string) => call<{ district: string; active: boolean; run: 'started' | 'quiet_hours' | 'no_shelters' }>('POST', '/admin/cold-snap', { district }),
   adminFlags: () => call<{ flags: AdminFlag[] }>('GET', '/admin/flags'),
+  handleFlag: (kind: string, entityId: string) => call<{ flags: AdminFlag[] }>('POST', '/admin/flags/handled', { kind, entityId }),
   runAllocation: () => call<{ started: boolean }>('POST', '/admin/agents/agent1/run'),
   deactivate: (id: string) => call<AdminUser>('POST', `/admin/users/${encodeURIComponent(id)}/deactivate`),
 
