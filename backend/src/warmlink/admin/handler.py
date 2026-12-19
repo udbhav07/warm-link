@@ -108,8 +108,23 @@ HANDLEABLE = {"problem_report": "Orders", "no_show": "Orders", "unassigned": "Or
               "weight_estimate": "Bundles", "urgency_read": "Requests"}
 
 
+def raised(kind: str, row) -> list[str]:
+    """The marks this flag needs to be hidden: empty when the row isn't raising it. GPS is marked per side, so a
+    later I'm here at the other stop still shows."""
+    if kind == "gps_unverified":
+        if row.status not in ACTIVE:
+            return []
+        return [k for k, on in (("gps_unverified:warehouse", row.gps_unverified_warehouse),
+                                ("gps_unverified:shelter", row.gps_unverified_shelter)) if on]
+    on = {"problem_report": lambda: bool(row.problem), "no_show": lambda: row.status == S.EXPIRED,
+          "unassigned": lambda: row.status == S.UNASSIGNED, "weight_estimate": lambda: row.weight_flagged,
+          "urgency_read": lambda: row.read_flagged}.get(kind)
+    return [kind] if on and on() else []
+
+
 def _flag(flags: list, row, **kw) -> None:
-    if kw["kind"] not in row.handled_flags:
+    keys = raised(kw["kind"], row) or [kw["kind"]]
+    if any(k not in row.handled_flags for k in keys):
         flags.append(api.AdminFlag(can_handle=kw["kind"] in HANDLEABLE, **kw))
 
 
@@ -144,33 +159,49 @@ def list_flags() -> api.AdminFlagList:
     return api.AdminFlagList(flags=flags)
 
 
-def _row_key(table: str, entity_id: str) -> dict | None:
+def _row(table: str, entity_id: str):
+    """(key, model) of the flag's row, or None if it's gone."""
     if table == "Orders":
-        return {"orderId": entity_id} if db.table("Orders").get_item(Key={"orderId": entity_id}).get("Item") else None
+        item = db.table("Orders").get_item(Key={"orderId": entity_id}).get("Item")
+        return ({"orderId": entity_id}, Order.model_validate(db.from_ddb(item))) if item else None
     if table == "Bundles":
         items = db.table("Bundles").query(IndexName="byBundleId", KeyConditionExpression=Key("bundleId").eq(entity_id))["Items"]
-        return {"warehouseId": items[0]["warehouseId"], "bundleId": entity_id} if items else None
+        item = items and db.table("Bundles").get_item(Key={"warehouseId": items[0]["warehouseId"], "bundleId": entity_id}).get("Item")
+        return ({"warehouseId": item["warehouseId"], "bundleId": entity_id}, Bundle.model_validate(db.from_ddb(item))) if item else None
     items = db.all_pages(db.table("Requests").scan, FilterExpression=Attr("requestId").eq(entity_id))  # shortcut: scan, fine at demo size
-    return {"shelterId": items[0]["shelterId"], "requestId": entity_id} if items else None
+    return ({"shelterId": items[0]["shelterId"], "requestId": entity_id}, Request.model_validate(db.from_ddb(items[0]))) if items else None
+
+
+GONE = ApiError(404, "not_found", "That flag's order, bundle or request no longer exists.")
 
 
 def mark_handled(kind: str, entity_id: str, admin_id: str, at) -> None:
-    """Hides the flag from the Flags tab for good; the audit log keeps who handled it and when. shortcut: a bundle or
-    request edit racing this can drop the mark, so the flag shows again and is handled again."""
+    """Hides the flag from the Flags tab; the audit log keeps who handled it and when. shortcut: a bundle or request
+    edit racing this can drop the mark, so the flag shows again and is handled again."""
     table = HANDLEABLE[kind]
-    key = _row_key(table, entity_id)
-    if key is None:
-        raise ApiError(404, "not_found", "That flag's order, bundle or request no longer exists.")
+    found = _row(table, entity_id)
+    if found is None:
+        raise GONE
+    key, row = found
+    keys = raised(kind, row)
+    if not keys:
+        raise ApiError(409, "not_raised", "That flag isn't showing any more. Reload the Flags tab.")
+    new = [k for k in keys if k not in row.handled_flags]
+    if not new:
+        return  # already handled: a double tap is fine
     try:
-        db.table(table).update_item(
+        db.table(table).update_item(  # attribute_exists: never recreate a row deleted since the read
             Key=key, UpdateExpression="SET handledFlags = list_append(if_not_exists(handledFlags, :none), :k)",
-            ConditionExpression="attribute_not_exists(handledFlags) OR NOT contains(handledFlags, :kind)",
-            ExpressionAttributeValues={":none": [], ":k": [kind], ":kind": kind},
+            ConditionExpression=f"attribute_exists({next(iter(key))}) AND "
+                                "(attribute_not_exists(handledFlags) OR NOT contains(handledFlags, :first))",
+            ExpressionAttributeValues={":none": [], ":k": new, ":first": new[0]},
         )
     except ClientError as e:
-        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            return  # already handled: a double tap is fine
-        raise
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        if _row(table, entity_id) is None:
+            raise GONE from None
+        return  # the other tap won
     db.table("AuditLog").put_item(Item=db.to_ddb(AuditEntry(entity_id=entity_id, ts=at, actor_id=admin_id,
                                                              action="flag_handled", note=kind).to_item()))
 

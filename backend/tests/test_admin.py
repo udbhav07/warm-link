@@ -242,3 +242,23 @@ def test_admin_marks_flags_handled_once_and_they_stay_hidden(ran):
     assert handle("no_show", "nope")["status"] == 404
     assert handle("unresolved", o.order_id)["status"] == 400  # needs Goods returned or Mark lost, not dismissal
     assert handle("unassigned", o.order_id, sub="V02")["status"] == 403
+
+
+def test_gps_marks_are_per_side_and_a_flag_must_be_raised_to_be_handled(ran):
+    o = first_order()
+    db.table("Orders").update_item(Key={"orderId": o.order_id}, UpdateExpression="SET #s = :s, volunteerId = :v",
+                                   ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "confirmed", ":v": "V02"})
+    assert handle("gps_unverified", o.order_id)["status"] == 409  # nothing raised yet: no advance marks
+
+    def gps(side: str) -> None:
+        db.table("Orders").update_item(Key={"orderId": o.order_id}, UpdateExpression=f"SET gpsUnverified{side} = :t",
+                                       ExpressionAttributeValues={":t": True})
+
+    def shown() -> bool:
+        return ("gps_unverified", o.order_id) in {(f["kind"], f["entityId"]) for f in call("GET /admin/flags")["body"]["flags"]}
+
+    gps("Warehouse")
+    assert shown() and handle("gps_unverified", o.order_id)["status"] == 200 and not shown()
+    gps("Shelter")
+    assert shown()  # I'm here at the shelter is new: it shows again
+    assert handle("gps_unverified", o.order_id)["status"] == 200 and not shown()
