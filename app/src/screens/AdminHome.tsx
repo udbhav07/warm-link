@@ -5,6 +5,34 @@ import { Field, Form } from '../ui'
 
 type NewRole = 'warehouse' | 'shelter' | 'admin'
 
+/** FR-6.4: an allocation run outside 05:00 and 17:00. Volunteers are pinged right after, outside quiet hours. */
+function RunNow() {
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function run() {
+    setBusy(true)
+    setNote('')
+    try {
+      await api.runAllocation()
+      setNote('Started. Orders appear for warehouses and shelters in about a minute, then volunteers are pinged.')
+    } catch (e) {
+      setNote((e as ApiError).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="card">
+      <h1>Allocation</h1>
+      <p className="hint">Runs by itself at 5 AM and 5 PM. No pings go out between 10 PM and 6 AM.</p>
+      <button type="button" disabled={busy} onClick={run}>
+        Run allocation now
+      </button>
+      {note && <p className="hint">{note}</p>}
+    </section>
+  )
+}
+
 export function AdminHome() {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [error, setError] = useState('')
@@ -15,6 +43,7 @@ export function AdminHome() {
 
   return (
     <>
+      <RunNow />
       <CreateAccount onCreated={load} />
       <section className="card">
         <h1>Users</h1>

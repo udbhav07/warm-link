@@ -217,6 +217,7 @@ export const api = {
   patchMe: (changes: Partial<Pick<Me, 'name' | 'phone' | 'volunteer' | 'place'>>) => call<Me>('PATCH', '/me', changes),
   listUsers: (role?: Role) => call<{ users: AdminUser[] }>('GET', '/admin/users' + (role ? `?role=${role}` : '')),
   createAccount: (body: object) => call<AdminUser>('POST', '/admin/users', body),
+  runAllocation: () => call<{ started: boolean }>('POST', '/admin/agents/agent1/run'),
   deactivate: (id: string) => call<AdminUser>('POST', `/admin/users/${encodeURIComponent(id)}/deactivate`),
 
   listBundles: () => call<{ bundles: Bundle[] }>('GET', '/bundles'),
