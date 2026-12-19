@@ -324,9 +324,9 @@ class WarmLinkStack(Stack):
         """HLD L5 delivery steps, L6/L7 delivery views and L9 location, in one Lambda; the tracker for DF-2."""
         t = self.tables
         tracker = location.CfnTracker(
-            self, "VolunteerTracker", tracker_name=f"warmlink-{env_name}-volunteers",
+            self, "VolunteerTracker", tracker_name=f"warmlink-{env_name}-volunteer-positions",  # renamed: a filter change replaces it
             description="Volunteer positions during an active trip only (FR-9.2)",
-            position_filtering="TimeBased",
+            position_filtering="AccuracyBased",  # TimeBased keeps one fix per 30 s and could drop the arrival
         )
         fn = self._function("Delivery", "warmlink.delivery.handler.handler", env_name, removal, {"TRACKER_NAME": tracker.tracker_name})
         t["Users"].grant_read_data(fn)
