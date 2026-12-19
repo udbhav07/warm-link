@@ -49,15 +49,15 @@ This document is the one-page view of the system: what the parts are, how they t
 | Login Lambda | Phone or email login on the server; never returns the email | FR-2.4, plan §1 |
 | Request reader | One Bedrock call per request: urgency and type preference per line | FR-5.2a |
 | Weight estimator | One Bedrock call per bundle: weight of one piece | FR-4.1, FR-7.3a |
-| Island builder | Splits each run into delivery islands, takes the run lock | FR-7.0a, plan §2.1b |
+| Island builder | Splits each run into delivery islands before Agent-1 starts, takes the run lock | FR-7.0a, plan §2.1b |
 | Agent-1 | Rank (code) → pick warehouses (AI) → validate → pack (code) → reasons (AI) → commit | FR-7, plan §2.1a |
-| Agent-2 | Round 1 pings for one run's orders | FR-8.1 |
-| Agent-3 | Rounds 2–4, cancel after Round 4 or at quiet hours | FR-8.3 to FR-8.6 |
+| Agent-2 | Round 1 pings for one run's orders, started by the run's `round1` message; volunteers pre-filtered in code (availability off, daily trips used), per-round weight and distance allowances | FR-8.1, FR-8.2a, FR-8.2b |
+| Agent-3 | Rounds 2–4 (larger allowances each round; Round 4 allows one trip over the daily limit), cancel after Round 4 or at quiet hours | FR-8.2a, FR-8.2b, FR-8.3 to FR-8.6 |
 | Cold-snap watcher | Forecast check, district snap flags, extra runs | FR-7.6 |
 | Deadline sweeper | Expires orders past their own pickup deadline | FR-3.8 |
 | Notifier | Push and in-app notifications | FR-9.4 |
 
-Agent-1 is the only component with AI judgement. Agent-2 and Agent-3 are plain rules.
+Agent-1 is the only component with AI judgement, and it never assigns volunteers: it outputs (warehouse, shelter) → items, split into orders. Agent-2 and Agent-3 are plain rules and the only ones that pick volunteers.
 
 ## 3. API
 
