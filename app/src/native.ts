@@ -7,15 +7,18 @@ import { api } from './api'
 
 const native = Capacitor.isNativePlatform()
 const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation')
-let pushStarted = false
+let listening = false
 
-/** After login: ask once for notification permission (Android 13+), then send the FCM token to the server. */
+/** After every login: ask for notification permission (Android 13+), then send the FCM token to the server. Each
+ * login re-registers, so a phone that switches accounts stops getting the previous account's notices. */
 export async function startPush(): Promise<void> {
-  if (!native || pushStarted) return
-  pushStarted = true
-  await PushNotifications.addListener('registration', (t) => {
-    api.registerDevice(t.value).catch(() => undefined) // next app start tries again
-  })
+  if (!native) return
+  if (!listening) {
+    listening = true
+    await PushNotifications.addListener('registration', (t) => {
+      api.registerDevice(t.value).catch(() => undefined) // the next login tries again
+    })
+  }
   let perm = await PushNotifications.checkPermissions()
   if (perm.receive === 'prompt') perm = await PushNotifications.requestPermissions()
   if (perm.receive === 'granted') await PushNotifications.register()
@@ -41,7 +44,7 @@ export function watchPosition(onFix: (f: Fix) => void, onError: (message: string
   const id = BackgroundGeolocation.addWatcher(
     {
       backgroundTitle: 'Warm Link trip in progress',
-      backgroundMessage: 'Sharing your location with the warehouse and shelter until the delivery is done.',
+      backgroundMessage: 'Sending your location to Warm Link to check arrivals until the delivery is done.',
       requestPermissions: true,
       stale: false,
       distanceFilter: 10,
