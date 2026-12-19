@@ -111,26 +111,16 @@ def list_users(event: dict) -> list[User]:
         if params.get("district"):
             cond &= Key("district").eq(params["district"])
         if params["role"] in (Role.WAREHOUSE, Role.SHELTER):
-            items = _all(users.query, IndexName="byRoleDistrict", KeyConditionExpression=cond)
+            items = db.all_pages(users.query, IndexName="byRoleDistrict", KeyConditionExpression=cond)
         else:
             # Volunteers and admins have no district, so they are not in the byRoleDistrict index.
-            items = [i for i in _all(users.scan) if i.get("role") == params["role"]]
+            items = [i for i in db.all_pages(users.scan) if i.get("role") == params["role"]]
     else:
         # shortcut: full scan is fine for hackathon-sized data; add a byRole index before real use.
-        items = [i for i in _all(users.scan) if "role" in i]  # skips phone#/email# claim rows
+        items = [i for i in db.all_pages(users.scan) if "role" in i]  # skips phone#/email# claim rows
         if params.get("district"):
             items = [i for i in items if i.get("district") == params["district"]]
     return [User.model_validate(db.from_ddb(i)) for i in items]
-
-
-def _all(call, **kwargs) -> list[dict]:
-    items = []
-    while True:
-        page = call(**kwargs)
-        items += page["Items"]
-        if "LastEvaluatedKey" not in page:
-            return items
-        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
 def deactivate(user_id: str) -> User:

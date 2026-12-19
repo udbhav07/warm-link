@@ -122,13 +122,7 @@ def reset(base: str) -> dict:
     for oid in order_ids:
         done["pings"] = done.get("pings", 0) + _delete("Pings", _query("Pings", "orderId", oid), "orderId", "volunteerId")
         done["audit"] = done.get("audit", 0) + _delete("AuditLog", _query("AuditLog", "entityId", oid), "entityId", "ts")
-    rows, kwargs = [], {}
-    while True:
-        page = db.table("AgentRuns").scan(**kwargs)
-        rows += page["Items"]
-        if "LastEvaluatedKey" not in page:
-            break
-        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    rows = db.all_pages(db.table("AgentRuns").scan)
     planned: dict[str, set] = {}
     for r in rows:
         planned.setdefault(r["runId"], set()).update(r.get("plannedOrderIds", []))

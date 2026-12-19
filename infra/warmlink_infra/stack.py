@@ -75,6 +75,7 @@ class WarmLinkStack(Stack):
         self._allocation(env_name, removal)
         self._matching(env_name, removal)
         self._delivery(env_name, removal)
+        self._admin(env_name, removal)
 
     def _function(
         self, name: str, handler: str, env_name: str, removal: RemovalPolicy, environment: dict | None = None,
@@ -237,6 +238,15 @@ class WarmLinkStack(Stack):
                 "/requests/{id}/cancel": [apigw.HttpMethod.POST],
             },
         )
+
+    def _admin(self, env_name: str, removal: RemovalPolicy) -> None:
+        """HLD L8: the Admin views (FR-6.2, FR-6.3, FR-6.5). Read-only."""
+        admin = self._function("Admin", "warmlink.admin.handler.handler", env_name, removal)
+        for name in ("Users", "Orders", "Requests", "Bundles", "AgentRuns"):
+            self.tables[name].grant_read_data(admin)
+        get = [apigw.HttpMethod.GET]
+        self._routes("Admin", admin, {"/admin/orders": get, "/admin/requests": get, "/admin/runs": get,
+                                      "/admin/runs/{runId}": get, "/admin/flags": get})
 
     def _queue(self, name: str, env_name: str, visibility: Duration, fifo: bool = False) -> sqs.Queue:
         """Every queue gets a dead-letter queue after 3 failed attempts (plan §2.2). A FIFO queue needs a FIFO DLQ."""

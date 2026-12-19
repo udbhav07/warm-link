@@ -22,6 +22,7 @@ from warmlink.shared.models import (
     Point,
     Qty,
     Request,
+    RequestLine,
     SizeChoice,
     TypePreference,
     Urgency,
@@ -312,3 +313,75 @@ class RunAgentRequest(Contract):
 
 class ColdSnapRequest(Contract):
     district: str = Field(min_length=1, max_length=100)
+
+
+# ---------------------------------------------------------------- admin views (FR-6.2, FR-6.3, FR-6.5)
+
+
+class AdminOrderView(Contract):
+    """Every order, with place and volunteer names resolved; never the OTP hash."""
+
+    order_id: str
+    run_id: str
+    status: OrderStatus
+    warehouse: str
+    shelter: str
+    volunteer: str | None = None
+    weight_kg: float
+    bundles: list[BundleQty]
+    reason: str
+    round: int | None = None
+    deadline: datetime | None = None
+    unassigned_reason: str | None = None
+    gps_unverified: bool = False
+    otp_attempts: int = 0
+    created_at: datetime
+
+
+class AdminOrderList(Contract):
+    orders: list[AdminOrderView]
+
+
+class AdminRequestView(Contract):
+    shelter: str
+    request_id: str
+    status: str
+    instructions: str | None = None
+    lines: list[RequestLine]
+    read_flagged: bool = False
+    created_at: datetime
+
+
+class AdminRequestList(Contract):
+    requests: list[AdminRequestView]
+
+
+class AdminRunView(Contract):
+    run_id: str
+    trigger: str
+    status: str
+    started_at: datetime
+    finished_at: datetime | None = None
+    error: str | None = None
+    instances: int = 0
+    left_out: list[str] = []  # shelter names with open lines but no usable pair
+    order_count: int = 0
+
+
+class AdminRunList(Contract):
+    runs: list[AdminRunView]
+
+
+class AdminRunDetail(AdminRunView):
+    orders: list[AdminOrderView]  # each with its reason (FR-7.4)
+
+
+class AdminFlag(Contract):
+    kind: Literal["otp_lockout", "no_show", "unassigned", "unresolved", "gps_unverified", "weight_estimate", "urgency_read"]
+    entity_id: str  # order, bundle or request ID
+    place: str
+    note: str
+
+
+class AdminFlagList(Contract):
+    flags: list[AdminFlag]

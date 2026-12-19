@@ -1,0 +1,139 @@
+"""HLD L8: what an Admin sees across the system (FR-6.2 orders and requests, FR-6.3 runs, FR-6.5 flags).
+
+shortcut: every view scans its tables, fine at hackathon size; add status and run indexes before real use.
+"""
+
+from boto3.dynamodb.conditions import Key
+
+from warmlink.shared import api, db
+from warmlink.shared.enums import OrderStatus as S
+from warmlink.shared.enums import Role
+from warmlink.shared.http import ApiError, api_handler, caller, respond
+from warmlink.shared.models import AgentRun, Bundle, Order, Request, User
+
+ACTIVE = {S.CONFIRMED, S.TRIP_STARTED, S.AT_WAREHOUSE, S.WH_VOLUNTEER_REACHED, S.GOODS_GIVEN, S.GOODS_RECEIVED,
+          S.AT_SHELTER, S.SHELTER_VOLUNTEER_REACHED, S.AWAITING_OTP}
+
+
+class Names:
+    """Place or person name per user ID; a removed account shows as such instead of failing the whole view."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, str] = {}
+
+    def __call__(self, uid: str | None) -> str | None:
+        if not uid:
+            return None
+        if uid not in self._seen:
+            item = db.table("Users").get_item(Key={"userId": uid}).get("Item")
+            u = User.model_validate(db.from_ddb(item)) if item else None
+            self._seen[uid] = (u.place.org_name if u.place else u.name) if u else "(removed account)"
+        return self._seen[uid]
+
+
+def order_view(o: Order, name: Names) -> api.AdminOrderView:
+    return api.AdminOrderView(
+        order_id=o.order_id, run_id=o.run_id, status=o.status, warehouse=name(o.warehouse_id),
+        shelter=name(o.shelter_id), volunteer=name(o.volunteer_id), weight_kg=o.weight_kg,
+        bundles=[api.BundleQty(bundle_id=line.bundle_id, qty=line.qty) for line in o.lines], reason=o.reason,
+        round=o.round, deadline=o.deadline, unassigned_reason=o.unassigned_reason,
+        gps_unverified=o.gps_unverified_warehouse or o.gps_unverified_shelter, otp_attempts=o.otp_attempts,
+        created_at=o.created_at,
+    )
+
+
+def _orders() -> list[Order]:
+    return [Order.model_validate(db.from_ddb(i)) for i in db.all_pages(db.table("Orders").scan)]
+
+
+def list_orders(status: str | None) -> api.AdminOrderList:
+    name = Names()
+    orders = [o for o in _orders() if not status or o.status == status]
+    orders.sort(key=lambda o: o.created_at, reverse=True)
+    return api.AdminOrderList(orders=[order_view(o, name) for o in orders])
+
+
+def list_requests() -> api.AdminRequestList:
+    name = Names()
+    rows = [Request.model_validate(db.from_ddb(i)) for i in db.all_pages(db.table("Requests").scan)]
+    rows.sort(key=lambda r: r.created_at, reverse=True)
+    return api.AdminRequestList(requests=[
+        api.AdminRequestView(shelter=name(r.shelter_id), request_id=r.request_id, status=r.status,
+                             instructions=r.instructions, lines=r.lines, read_flagged=r.read_flagged,
+                             created_at=r.created_at)
+        for r in rows
+    ])
+
+
+def _run_view(run: AgentRun, order_count: int, name: Names) -> api.AdminRunView:
+    return api.AdminRunView(
+        run_id=run.run_id, trigger=run.trigger, status=run.status, started_at=run.started_at,
+        finished_at=run.finished_at, error=run.error, instances=run.instances,
+        left_out=[name(s) for s in run.left_out], order_count=order_count,
+    )
+
+
+def list_runs() -> api.AdminRunList:
+    name = Names()
+    rows = [AgentRun.model_validate(db.from_ddb(i)) for i in db.all_pages(db.table("AgentRuns").scan)]
+    planned: dict[str, int] = {}
+    for r in rows:
+        planned[r.run_id] = planned.get(r.run_id, 0) + len(r.planned_order_ids)
+    runs = sorted((r for r in rows if r.instance == "run"), key=lambda r: r.started_at, reverse=True)
+    return api.AdminRunList(runs=[_run_view(r, planned[r.run_id], name) for r in runs])
+
+
+def run_detail(run_id: str) -> api.AdminRunDetail:
+    rows = [AgentRun.model_validate(db.from_ddb(i))
+            for i in db.all_pages(db.table("AgentRuns").query, KeyConditionExpression=Key("runId").eq(run_id))]
+    run = next((r for r in rows if r.instance == "run"), None)
+    if not run:
+        raise ApiError(404, "not_found", "No such run.")
+    name = Names()
+    orders = sorted((o for o in _orders() if o.run_id == run_id), key=lambda o: o.order_id)
+    return api.AdminRunDetail(**_run_view(run, len(orders), name).model_dump(),
+                              orders=[order_view(o, name) for o in orders])
+
+
+FLAGGED = {S.OTP_FLAGGED: "otp_lockout", S.EXPIRED: "no_show", S.UNASSIGNED: "unassigned", S.UNRESOLVED: "unresolved"}
+
+
+def list_flags() -> api.AdminFlagList:
+    name, flags = Names(), []
+    for o in _orders():
+        where = f"{name(o.warehouse_id)} to {name(o.shelter_id)}"
+        if o.status in FLAGGED:
+            note = {"otp_lockout": f"{o.otp_attempts} wrong delivery codes", "no_show": f"{name(o.volunteer_id)} didn't pick up",
+                    "unassigned": f"No volunteer ({o.unassigned_reason or 'after round 4'})",
+                    "unresolved": "Cancelled after Goods given: waiting for Goods returned"}[FLAGGED[o.status]]
+            flags.append(api.AdminFlag(kind=FLAGGED[o.status], entity_id=o.order_id, place=where, note=note))
+        elif o.status in ACTIVE and (o.gps_unverified_warehouse or o.gps_unverified_shelter):
+            flags.append(api.AdminFlag(kind="gps_unverified", entity_id=o.order_id, place=where,
+                                       note=f"{name(o.volunteer_id)} used I'm here"))
+    for b in (Bundle.model_validate(db.from_ddb(i)) for i in db.all_pages(db.table("Bundles").scan)):
+        if b.weight_flagged:
+            flags.append(api.AdminFlag(kind="weight_estimate", entity_id=b.bundle_id, place=name(b.warehouse_id),
+                                       note="Weight is the category mid-range: the estimate failed"))
+    for r in (Request.model_validate(db.from_ddb(i)) for i in db.all_pages(db.table("Requests").scan)):
+        if r.read_flagged:
+            flags.append(api.AdminFlag(kind="urgency_read", entity_id=r.request_id, place=name(r.shelter_id),
+                                       note="Urgency defaulted to 3: reading the instructions failed"))
+    return api.AdminFlagList(flags=flags)
+
+
+@api_handler
+def handler(event: dict) -> dict:
+    caller(event, Role.ADMIN)
+    route = event["routeKey"]
+    params = event.get("queryStringParameters") or {}
+    if route == "GET /admin/orders":
+        return respond(200, list_orders(params.get("status")))
+    if route == "GET /admin/requests":
+        return respond(200, list_requests())
+    if route == "GET /admin/runs":
+        return respond(200, list_runs())
+    if route == "GET /admin/runs/{runId}":
+        return respond(200, run_detail(event["pathParameters"]["runId"]))
+    if route == "GET /admin/flags":
+        return respond(200, list_flags())
+    raise ApiError(404, "not_found", "No such route.")
