@@ -37,7 +37,8 @@ def template_reason(inst: Instance, box: Box, lines_by_key: dict) -> str:
     shelter = inst.names.get(box.shelter_id, box.shelter_id)
     warehouse = inst.names.get(box.warehouse_id, box.warehouse_id)
     km = inst.distance((box.warehouse_id, box.shelter_id))
-    return f"{shelter}: {', '.join(parts)}; default pick, stock at {warehouse}, {km:.1f} km"[:500]
+    alert = "cold-wave alert; " if any(lines_by_key[(ol.request_id, ol.line_no)].cold for ol in box.lines) else ""
+    return f"{alert}{shelter}: {', '.join(parts)}; default pick, stock at {warehouse}, {km:.1f} km"[:500]
 
 
 def build_orders(inst: Instance, run_id: str, boxes: list[Box], now: datetime, id_prefix: str | None = None) -> list[Order]:

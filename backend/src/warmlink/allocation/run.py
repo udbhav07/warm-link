@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 import boto3
 from botocore.exceptions import ClientError
 
-from warmlink.allocation import data
+from warmlink.allocation import coldsnap, data
 from warmlink.allocation.commit import Outcome, save
 from warmlink.allocation.inputs import Instance, build_instance
 from warmlink.allocation.islands import batch, build_islands
@@ -88,10 +88,14 @@ def release_lock(run_id: str) -> None:
 def _read_instance(now: datetime, shelters: set[str] | None = None, warehouses: set[str] | None = None) -> Instance:
     wh = data.places(Role.WAREHOUSE, warehouses)
     sh = data.places(Role.SHELTER, shelters)
-    return build_instance(wh, sh, data.volunteers(), data.bundles({w.user_id for w in wh}), data.requests({s.user_id for s in sh}), now)
+    active = coldsnap.active_districts()
+    cold = frozenset(s.user_id for s in sh if s.district in active)
+    return build_instance(wh, sh, data.volunteers(), data.bundles({w.user_id for w in wh}), data.requests({s.user_id for s in sh}), now,
+                          cold)
 
 
-def start(trigger: RunTrigger, now: datetime | None = None) -> dict:
+def start(trigger: RunTrigger, now: datetime | None = None, only_shelters: set[str] | None = None) -> dict:
+    """`only_shelters`: a cold-snap run covers only the islands holding that district's shelters (FR-7.6)."""
     now = now or _now()
     run_id = new_run_id(now)
     held = take_lock(run_id, now)
@@ -105,6 +109,9 @@ def start(trigger: RunTrigger, now: datetime | None = None) -> dict:
         inst = _read_instance(now)
         max_shelters = int(DEFAULTS["allocation/island_max_shelters"])
         plan = build_islands(inst, max_shelters)
+        if only_shelters is not None:
+            plan.islands = [i for i in plan.islands if i.shelters & only_shelters]
+            plan.left_out = [s for s in plan.left_out if s in only_shelters]
         bins = batch(plan.islands, max_shelters)
         _put_run(
             AgentRun(
@@ -291,7 +298,8 @@ def reap(run_id: str) -> None:
 
 def start_handler(event, _context):
     """EventBridge Scheduler (05:00 / 17:00 IST) or the admin "run now" button, invoked asynchronously."""
-    return start(RunTrigger(event.get("trigger", RunTrigger.SCHEDULED)))
+    shelters = event.get("shelters")
+    return start(RunTrigger(event.get("trigger", RunTrigger.SCHEDULED)), only_shelters=set(shelters) if shelters else None)
 
 
 def instance_handler(event, _context):

@@ -38,6 +38,7 @@ class Line:
     open_qty: int
     days_waiting: int
     type_preference: TypePreference | None = None
+    cold: bool = False  # urgency boosted by an active cold snap in the shelter's district (FR-7.6)
 
     @property
     def key(self) -> tuple[str, int]:
@@ -148,14 +149,20 @@ def merge_stock(bundles: list[Bundle]) -> list[StockRow]:
     return [StockRow(w, item, type_, tuple(bs)) for (w, item, type_), bs in sorted(rows.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or ""))]
 
 
-def open_lines(requests: list[Request], run_at: datetime) -> list[Line]:
+COLD_ITEMS = ("blankets", "sweaters")
+
+
+def open_lines(requests: list[Request], run_at: datetime, cold_shelters: frozenset[str] = frozenset()) -> list[Line]:
+    """Cold-snap boost (FR-7.6): added here as the lines are read, never stored on them."""
+    boost = int(DEFAULTS["cold_snap/urgency_boost"])
     return [
         Line(
             shelter_id=r.shelter_id,
             request_id=r.request_id,
             line_no=line.line_no,
             item=item_key(line.category, line.size, line.other_description),
-            urgency=line.urgency,
+            urgency=min(5, line.urgency + boost) if (cold := r.shelter_id in cold_shelters and line.category in COLD_ITEMS) else line.urgency,
+            cold=cold,
             open_qty=line.open_qty,
             days_waiting=max(0, (run_at - r.created_at).days),
             type_preference=line.type_preference,
@@ -168,12 +175,13 @@ def open_lines(requests: list[Request], run_at: datetime) -> list[Line]:
 
 
 def build_instance(
-    warehouses: list[User], shelters: list[User], volunteers: list[User], bundles: list[Bundle], requests: list[Request], run_at: datetime
+    warehouses: list[User], shelters: list[User], volunteers: list[User], bundles: list[Bundle], requests: list[Request], run_at: datetime,
+    cold_shelters: frozenset[str] = frozenset(),
 ) -> Instance:
     return Instance(
         warehouses={w.user_id: w.place.point for w in warehouses},
         shelters={s.user_id: s.place.point for s in shelters},
-        lines=open_lines(requests, run_at),
+        lines=open_lines(requests, run_at, cold_shelters),
         stock=merge_stock(bundles),
         supply=pair_supply(warehouses, shelters, volunteers),
         names={u.user_id: u.place.org_name for u in [*warehouses, *shelters]},
