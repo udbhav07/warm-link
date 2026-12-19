@@ -219,7 +219,7 @@ All agreed:
 
 **FR-6.4** Trigger any agent manually. This is needed for the demo and for testing.
 
-**FR-6.5** Handle flagged cases (OTP lockout, problem reports, no-shows, AI and weather fallbacks) and cancel a delivery. A cancel before **Goods given** sends its bundle quantities back to Available. After Goods given the goods are with the volunteer, so a cancel moves them to **Unresolved** (FR-4.5). They go back to Available only when the warehouse taps **Goods returned**; otherwise Admin marks them **Lost**.
+**FR-6.5** Handle flagged cases (OTP lockout, problem reports, no-shows, AI and weather fallbacks) and cancel a delivery. A cancel before **Goods given** sends its bundle quantities back to Available. After Goods given the goods are with the volunteer, so a cancel moves them to **Unresolved** (FR-4.5). They go back to Available only when the warehouse taps **Goods returned**; otherwise Admin marks them **Lost**. Either way the shelter's request lines reopen, so the next run sends the goods again.
 
 **FR-6.6** Deactivate a user.
 
