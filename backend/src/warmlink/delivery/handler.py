@@ -65,7 +65,8 @@ def place_view(o: Order, me: User, cache: dict[str, User]) -> api.PlaceOrderView
         volunteer=api.Contact(name=v.name, phone=v.phone) if v else None,
         warehouse=None if at_warehouse else _party(_user(o.warehouse_id, cache)),
         shelter=_party(_user(o.shelter_id, cache)) if at_warehouse else None,
-        gps_unverified=o.gps_unverified_warehouse if at_warehouse else o.gps_unverified_shelter, problem=o.problem,
+        gps_unverified=o.gps_unverified_warehouse if at_warehouse else o.gps_unverified_shelter,
+        problem=None if at_warehouse else o.problem,  # FR-5.8: the report goes to Admin, not the warehouse
         created_at=o.created_at,
     )
 
