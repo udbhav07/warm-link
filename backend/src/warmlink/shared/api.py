@@ -79,6 +79,12 @@ class MeView(Contract):
     place: PlaceProfile | None = None
 
 
+class AvailabilityRequest(Contract):
+    """PATCH /me/availability (FR-3.0): while off, the volunteer is left out of every agent and can't accept."""
+
+    available: bool
+
+
 class PatchMeRequest(Contract):
     """Also how a new volunteer's profile is saved right after signup confirmation (see CONTRACTS.md)."""
 

@@ -166,6 +166,16 @@ def test_volunteer_saves_profile_and_toggle_survives_edits(aws):
     assert r["body"]["volunteer"] == PROFILE | {"tripsPerDay": 3, "available": False}
 
 
+def test_available_toggle(aws):
+    sub = signup(aws, "asha@example.com", "+919876543210")["sub"]
+    assert http("PATCH /me/availability", {"available": False}, sub=sub)["status"] == 409  # no profile yet
+    http("PATCH /me", {"volunteer": PROFILE}, sub=sub)
+    r = http("PATCH /me/availability", {"available": False}, sub=sub)
+    assert r["status"] == 200 and r["body"]["volunteer"]["available"] is False
+    assert db.table("Users").get_item(Key={"userId": sub})["Item"]["volunteer"]["available"] is False
+    assert http("PATCH /me/availability", {"available": True}, sub=make_admin(aws))["status"] == 403  # volunteers only
+
+
 def test_phone_change_moves_the_claim(aws):
     a = signup(aws, "asha@example.com", "+919876543210")["sub"]
     b = signup(aws, "ravi@example.com", "+919812345678")["sub"]

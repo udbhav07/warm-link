@@ -53,6 +53,23 @@ def patch_me(user: User, body: api.PatchMeRequest) -> User:
     return updated
 
 
+def set_availability(user: User, body: api.AvailabilityRequest) -> User:
+    if user.volunteer is None:
+        raise ApiError(409, "no_profile", "Save your volunteer profile first.")
+    try:  # only this one field, so it can't undo a profile edit or an admin deactivation made meanwhile
+        db.table("Users").update_item(
+            Key={"userId": user.user_id}, UpdateExpression="SET volunteer.available = :a",
+            ConditionExpression="#s = :active AND attribute_exists(volunteer)",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":a": body.available, ":active": UserStatus.ACTIVE.value},
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ApiError(403, "not_active", "This account is not active.") from None
+        raise
+    return user.model_copy(update={"volunteer": user.volunteer.model_copy(update={"available": body.available})})
+
+
 def create_account(body: api.CreateAccountRequest) -> User:
     email = body.email.lower()
     try:
@@ -140,6 +157,8 @@ def handler(event: dict) -> dict:
         return respond(200, me_view(caller(event)))
     if route == "PATCH /me":
         return respond(200, me_view(patch_me(caller(event), parse(event, api.PatchMeRequest))))
+    if route == "PATCH /me/availability":
+        return respond(200, me_view(set_availability(caller(event, Role.VOLUNTEER), parse(event, api.AvailabilityRequest))))
     caller(event, Role.ADMIN)
     if route == "GET /admin/users":
         return respond(200, api.AdminUserList(users=[admin_view(u) for u in list_users(event)]))
