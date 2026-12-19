@@ -36,6 +36,7 @@ export function WarehouseHome() {
         </section>
       ) : editing ? (
         <BundleForm
+          key={editing.bundleId}
           title={`Edit ${editing.bundleId}`}
           initial={editing}
           onSubmit={async (b) => {
@@ -47,6 +48,7 @@ export function WarehouseHome() {
         />
       ) : (
         <BundleForm
+          key="new"
           title="Add a bundle"
           onSubmit={async (b) => {
             setJustAdded(await api.addBundle(b))

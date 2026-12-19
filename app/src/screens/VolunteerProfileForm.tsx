@@ -18,7 +18,8 @@ export function VolunteerProfileForm(props: { me: Me; onSaved: (me: Me) => void 
   const [trips, setTrips] = useState(String(v?.tripsPerDay ?? '1'))
   const [locError, setLocError] = useState('')
 
-  const setStay = (i: number, patch: Partial<StayDraft>) => setStays(stays.map((s, j) => (j === i ? { ...s, ...patch } : s)))
+  // Functional update: the GPS callback lands later and must not overwrite edits made while it waited.
+  const setStay = (i: number, patch: Partial<StayDraft>) => setStays((cur) => cur.map((s, j) => (j === i ? { ...s, ...patch } : s)))
 
   function fillFromGps(i: number) {
     setLocError('')
