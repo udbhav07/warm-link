@@ -223,7 +223,7 @@ class OtpSubmit(Contract):
 class ProblemRequest(Contract):
     """FR-5.8: what was missing or wrong."""
 
-    text: str = Field(min_length=1, max_length=500)
+    text: str = Field(min_length=1, max_length=500, pattern=r"\S")  # not only spaces: one report per delivery
 
 
 class CancelRequest(Contract):
@@ -385,7 +385,7 @@ class AdminRunDetail(AdminRunView):
 
 
 class AdminFlag(Contract):
-    kind: Literal["problem_report", "otp_lockout", "no_show", "unassigned", "unresolved", "gps_unverified", "weight_estimate", "urgency_read"]
+    kind: Literal["weather_down", "cold_snap", "problem_report", "otp_lockout", "no_show", "unassigned", "unresolved", "gps_unverified", "weight_estimate", "urgency_read"]
     entity_id: str  # order, bundle or request ID
     place: str
     note: str

@@ -244,13 +244,17 @@ class WarmLinkStack(Stack):
         admin = self._function("Admin", "warmlink.admin.handler.handler", env_name, removal)
         self.tables["Users"].grant_read_data(admin)
         self.tables["AgentRuns"].grant_read_data(admin)
+        self.tables["Config"].grant_read_write_data(admin)  # weather status, simulated cold snaps
+        admin.add_environment("ALLOCATION_START_FUNCTION", self._allocation_start.function_name)
+        self._allocation_start.grant_invoke(admin)
         for name in ("Orders", "Requests", "Bundles", "TripCounters", "Notifications", "AuditLog"):
             self.tables[name].grant_read_write_data(admin)
         self._can_push(admin)  # the cancel notice
         get, post = [apigw.HttpMethod.GET], [apigw.HttpMethod.POST]
         self._routes("Admin", admin, {"/admin/orders": get, "/admin/requests": get, "/admin/runs": get,
                                       "/admin/runs/{runId}": get, "/admin/flags": get,
-                                      "/admin/orders/{id}/cancel": post, "/admin/orders/{id}/mark-lost": post})
+                                      "/admin/orders/{id}/cancel": post, "/admin/orders/{id}/mark-lost": post,
+                                      "/admin/cold-snap": post})
 
     def _queue(self, name: str, env_name: str, visibility: Duration, fifo: bool = False) -> sqs.Queue:
         """Every queue gets a dead-letter queue after 3 failed attempts (plan §2.2). A FIFO queue needs a FIFO DLQ."""
@@ -302,6 +306,20 @@ class WarmLinkStack(Stack):
         # Admin "run now" (FR-6.4): the API answers at once and the run continues asynchronously.
         self._accounts_fn.add_environment("ALLOCATION_START_FUNCTION", start.function_name)
         start.grant_invoke(self._accounts_fn)
+        self._allocation_start = start
+
+        # L16 cold-snap watcher (FR-7.6): Open-Meteo every 3 h, district snap state in Config, district-only extra runs.
+        watcher = self._function("ColdSnap", "warmlink.allocation.coldsnap.handler", env_name, removal,
+                                 {"ALLOCATION_START_FUNCTION": start.function_name}, timeout=Duration.minutes(2))  # one forecast per district
+        t["Users"].grant_read_data(watcher)
+        t["Config"].grant_read_write_data(watcher)
+        start.grant_invoke(watcher)
+        scheduler.Schedule(
+            self, "ColdSnapCheck",
+            schedule_name=f"warmlink-{env_name}-cold-snap",
+            schedule=scheduler.ScheduleExpression.cron(minute="0", hour="0/3", time_zone=TimeZone.ASIA_KOLKATA),
+            target=targets.LambdaInvoke(watcher, retry_attempts=1),
+        )
         self._routes("AdminAgents", self._accounts_fn, {"/admin/agents/{agent}/run": [apigw.HttpMethod.POST]})
 
     def _matching(self, env_name: str, removal: RemovalPolicy) -> None:

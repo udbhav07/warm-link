@@ -6,6 +6,7 @@ shortcut: every view scans its tables, fine at hackathon size; add status and ru
 
 from boto3.dynamodb.conditions import Key
 
+from warmlink.allocation import coldsnap
 from warmlink.delivery import orders as delivery
 from warmlink.shared import api, db
 from warmlink.shared.enums import OrderStatus as S
@@ -104,6 +105,13 @@ FLAGGED = {S.OTP_FLAGGED: "otp_lockout", S.EXPIRED: "no_show", S.UNASSIGNED: "un
 
 def list_flags() -> api.AdminFlagList:
     name, flags = Names(), []
+    weather = db.table("Config").get_item(Key={"pk": coldsnap.WEATHER_KEY}).get("Item")
+    if weather and not weather.get("ok", True):  # FR-7.6: no cold snap can trigger while the forecast is down
+        flags.append(api.AdminFlag(kind="weather_down", entity_id=coldsnap.WEATHER_KEY, place="Open-Meteo",
+                                   note="; ".join(weather.get("errors") or []) or "forecast failed"))
+    for district in sorted(coldsnap.active_districts()):
+        flags.append(api.AdminFlag(kind="cold_snap", entity_id=f"coldsnap#{district}", place=district,
+                                   note="Blankets and sweaters get urgency +2 while it lasts"))
     for o in _orders():
         where = f"{name(o.warehouse_id)} to {name(o.shelter_id)}"
         if o.problem:
@@ -142,6 +150,8 @@ def handler(event: dict) -> dict:
         return respond(200, run_detail(event["pathParameters"]["runId"]))
     if route == "GET /admin/flags":
         return respond(200, list_flags())
+    if route == "POST /admin/cold-snap":
+        return respond(200, coldsnap.simulate(parse(event, api.ColdSnapRequest).district, delivery.now()))
     if route in ("POST /admin/orders/{id}/cancel", "POST /admin/orders/{id}/mark-lost"):
         o, at = delivery.load(event["pathParameters"]["id"]), delivery.now()
         if route.endswith("/cancel"):

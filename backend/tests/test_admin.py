@@ -200,3 +200,14 @@ def test_shelter_reports_a_problem_once_and_admin_sees_it(ran):
     assert report(o, "and a sweater") == 409
     [flag] = [f for f in call("GET /admin/flags")["body"]["flags"] if f["kind"] == "problem_report"]
     assert flag["entityId"] == o.order_id and flag["note"] == "2 blankets missing"
+
+
+def test_a_blank_report_is_refused_and_the_warehouse_never_sees_reports(ran):
+    o = first_order()
+    db.table("Orders").update_item(Key={"orderId": o.order_id}, UpdateExpression="SET #s = :s",
+                                   ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "completed"})
+    assert report(o, "   ") == 400
+    assert report(o, "wet blankets") == 200
+    event = {"routeKey": "GET /orders/{orderId}", "body": None, "pathParameters": {"orderId": o.order_id},
+             "requestContext": {"authorizer": {"jwt": {"claims": {"sub": o.warehouse_id}}}}}
+    assert json.loads(place_handler.handler(event, None)["body"]).get("problem") is None

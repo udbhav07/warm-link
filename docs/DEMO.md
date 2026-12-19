@@ -50,7 +50,11 @@ Three screens: a laptop browser (`cd app && npm run dev`) for the warehouse and 
 6. **Shelter**: phone **I'm here** (or **Reached shelter** within 100 m); browser (`s1`) **Volunteer reached**; phone **Goods
    delivered**. The shelter screen shows a 6-digit code; type it on the phone. The delivery is complete and the
    stock shows as delivered.
-7. **What else happens by itself** (talk track): nobody accepts → the order moves to wider rounds, then back into
+7. **Cold snap** (browser, `admin`, optional): **Simulate cold snap** in district `Hyderabad`. Blankets and
+   sweaters jump in urgency and an extra run starts for that district; its orders' reasons begin with
+   "cold-wave alert". (Before 6 AM or after 10 PM only the boost applies, at the next run.) The real watcher checks
+   Open-Meteo every 3 hours.
+8. **What else happens by itself** (talk track): nobody accepts → the order moves to wider rounds, then back into
    the next run; nobody picks it up → the 4:30 sweep cancels it and gives the stock back.
 
 ## After the demo
