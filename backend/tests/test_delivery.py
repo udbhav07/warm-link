@@ -354,3 +354,11 @@ def test_reached_uses_the_fix_sent_with_the_tap(world, mine):
     r = call("POST /orders/{orderId}/reached-warehouse", vid, o.order_id, {"point": {"lat": wh.lat, "lng": wh.lng}, "accuracyM": 5})
     assert r["status"] == 200 and not order(o.order_id).gps_unverified_warehouse
     assert world.positions[vid]["SampleTime"] == AT  # also stored for the place's view
+
+
+def test_a_rough_fix_cant_prove_arrival(world, mine):
+    o, vid = mine
+    call("POST /trips", vid, body={"orderIds": [o.order_id]})
+    wh = user(o.warehouse_id).place.point
+    r = call("POST /orders/{orderId}/reached-warehouse", vid, o.order_id, {"point": {"lat": wh.lat, "lng": wh.lng}, "accuracyM": 500})
+    assert r["body"]["code"] == "no_position" and order(o.order_id).status == "trip_started"

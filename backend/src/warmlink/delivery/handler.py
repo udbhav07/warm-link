@@ -128,7 +128,10 @@ def reached(me: User, o: Order, body: api.ReachedRequest, at: datetime, *, shelt
         orders.advance(o, to, Actor.VOLUNTEER, set_extra=f"{flag} = :t", values={":t": True})
         orders.audit(o, me.user_id, "im_here", at, to=to, gps_unverified=True)
         return
+    if body.point is not None and body.accuracy_m > location.REACHED_M:
+        raise ApiError(409, "no_position", "Your GPS is too rough to place you here. Tap I'm here so the staff can confirm you.")
     if body.point is not None:
+        # Positions always come from the phone (the tracker's too); a fix rougher than the radius proves nothing.
         # The tracker's filter may skip a fix from someone standing still, so the tap's own fix decides; it is
         # stored too, best effort, for the place's live view.
         d = km(body.point, place) * 1000
