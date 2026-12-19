@@ -29,6 +29,7 @@ export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
   if (waiting) return <Waiting ping={waiting} onDone={(won) => { setWaiting(null); if (won) setTab('orders') }} />
   return (
     <>
+      <AvailableToggle me={props.me} onChange={props.onChange} />
       <nav className="row tabs">
         {(['pings', 'orders', 'history'] as const).map((t) => (
           <button key={t} type="button" className={tab === t ? '' : 'secondary'} onClick={() => setTab(t)}>
@@ -43,6 +44,33 @@ export function VolunteerHome(props: { me: Me; onChange: (me: Me) => void }) {
         Edit my profile
       </button>
     </>
+  )
+}
+
+/** FR-3.0: while off, no agent sees this volunteer and Accept is refused. Deliveries already confirmed stay. */
+function AvailableToggle(props: { me: Me; onChange: (me: Me) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const on = props.me.volunteer?.available ?? true
+  async function flip() {
+    setBusy(true)
+    setError('')
+    try {
+      props.onChange(await api.setAvailable(!on))
+    } catch (e) {
+      setError((e as ApiError).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="row">
+      <label>
+        <input type="checkbox" role="switch" checked={on} disabled={busy} onChange={flip} /> Available for deliveries
+      </label>
+      {!on && <p className="hint">You won’t get new deliveries until you turn this on.</p>}
+      {error && <p className="error">{error}</p>}
+    </section>
   )
 }
 
