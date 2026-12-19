@@ -181,7 +181,8 @@ def volunteer_cancel(order: Order, reason: str, at: datetime) -> None:
         raise ApiError(409, "too_late", "The goods are with you now. Call the shelter or Admin instead.")
     trip_back = _trip_back(order, at)
     advance(order, S.AWAITING_VOLUNTEER, Actor.VOLUNTEER,
-            remove="volunteerId, tripId, acceptedAt, deadline, gpsUnverifiedWarehouse, gpsUnverifiedShelter, roundStartedAt",
+            remove="volunteerId, tripId, acceptedAt, deadline, gpsUnverifiedWarehouse, gpsUnverifiedShelter, roundStartedAt, "
+                   "handledFlags",  # an active order only carries GPS marks: the next volunteer starts clean
             values={}, also=[trip_back])
     try:  # FR-8.7: the same band again with a fresh window; a lost timer is caught by Agent-3's sweep
         timers.round_timer(order.order_id, order.round or 1, at + timers.SOON, started_at=None, action="reenter")
