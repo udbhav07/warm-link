@@ -1,7 +1,7 @@
 # Warm Link: Implementation Plan (v1)
 
 Status: draft
-Requirements: [REQUIREMENTS.md](REQUIREMENTS.md). FR numbers below refer to that document.
+Requirements: [REQUIREMENTS.md](REQUIREMENTS.md). FR numbers below refer to that document. High-level view (API, access matrix, flows, targets): [HLD.md](HLD.md).
 
 Team: 2 to 4 people. Hackathon: 24 to 48 hours. Infrastructure as code: **AWS CDK** (Python).
 
