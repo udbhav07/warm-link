@@ -133,43 +133,49 @@ def _release(request: Request, give: dict[int, int]) -> dict | None:
     }}
 
 
-def unassign(o: Order, at: datetime, why: str, *, expect_started: datetime | None) -> str:
-    """Only from the round entry the caller read: a cancel in between (roundStartedAt removed) must re-enter instead."""
+def give_back(o: Order, order_update: dict) -> bool:
+    """One transaction: the order's own change, its pieces Reserved -> Available, its request lines back to Open.
+    False when the order's own condition failed (someone else moved it first)."""
     give: dict[str, dict[int, int]] = {}
     for line in o.lines:
         give.setdefault(line.request_id, {})
         give[line.request_id][line.line_no] = give[line.request_id].get(line.line_no, 0) + line.qty
     for _attempt in range(3):  # a shelter edit can bump a request's version mid-way; read again and retry
-        order_update = {"Update": {
-            "TableName": db.table("Orders").name, "Key": {"orderId": o.order_id},
-            "UpdateExpression": "SET #s = :u, unassignedReason = :why REMOVE roundStartedAt",
-            "ConditionExpression": "#s = :w AND attribute_not_exists(volunteerId) AND #r = :cur AND "
-                                   + ("roundStartedAt = :old" if expect_started else "attribute_not_exists(roundStartedAt)"),
-            "ExpressionAttributeNames": {"#s": "status", "#r": "round"},
-            "ExpressionAttributeValues": {":u": S.UNASSIGNED.value, ":w": S.AWAITING_VOLUNTEER.value, ":why": why, ":cur": o.round,
-                                          **({":old": expect_started.isoformat()} if expect_started else {})},
-        }}
         stock = move_stock(o, "reservedCount", "availableCount")
-        items = [order_update, *stock]
+        items = [{"Update": order_update}, *stock]
         for rid, lines in sorted(give.items()):
             item = db.table("Requests").get_item(Key={"shelterId": o.shelter_id, "requestId": rid}, ConsistentRead=True).get("Item")
             if item and (u := _release(Request.model_validate(db.from_ddb(item)), lines)):
                 items.append(u)
         try:
             db.table("Orders").meta.client.transact_write_items(TransactItems=items)
-            break
+            return True
         except ClientError as e:
             if e.response["Error"]["Code"] != "TransactionCanceledException":
                 raise
             reasons = [r.get("Code") for r in e.response.get("CancellationReasons") or []]
             if reasons and reasons[0] == "ConditionalCheckFailed":
-                return "noop"  # a volunteer took it, or another trigger gave it up first
+                return False
             if "ConditionalCheckFailed" in reasons[1:1 + len(stock)]:
                 raise RuntimeError(f"{o.order_id}: a bundle no longer holds the reserved pieces") from e
             if "ConditionalCheckFailed" not in reasons:
                 raise  # throttling and the like: the timer or sweep tries again
-    else:
-        raise RuntimeError(f"could not release {o.order_id}: requests kept changing")
+    raise RuntimeError(f"could not release {o.order_id}: requests kept changing")
+
+
+def unassign(o: Order, at: datetime, why: str, *, expect_started: datetime | None) -> str:
+    """Only from the round entry the caller read: a cancel in between (roundStartedAt removed) must re-enter instead."""
+    order_update = {
+        "TableName": db.table("Orders").name, "Key": {"orderId": o.order_id},
+        "UpdateExpression": "SET #s = :u, unassignedReason = :why REMOVE roundStartedAt",
+        "ConditionExpression": "#s = :w AND attribute_not_exists(volunteerId) AND #r = :cur AND "
+                               + ("roundStartedAt = :old" if expect_started else "attribute_not_exists(roundStartedAt)"),
+        "ExpressionAttributeNames": {"#s": "status", "#r": "round"},
+        "ExpressionAttributeValues": {":u": S.UNASSIGNED.value, ":w": S.AWAITING_VOLUNTEER.value, ":why": why, ":cur": o.round,
+                                      **({":old": expect_started.isoformat()} if expect_started else {})},
+    }
+    if not give_back(o, order_update):
+        return "noop"  # a volunteer took it, or another trigger gave it up first
     log.info(json.dumps({"event": "order_unassigned", "orderId": o.order_id, "why": why}))
     text = f"No volunteer was found for delivery {o.order_id}. Its items go back into the next allocation run."
     notify(o.warehouse_id, "order_unassigned", text, o.order_id, at)
