@@ -52,3 +52,24 @@ def seeded(ddb):
         db.table("Bundles").put_item(Item=db.to_ddb(Bundle.model_validate(b).to_item()))
     for r in ASSIGNMENT["requests"]:
         db.table("Requests").put_item(Item=db.to_ddb(Request.model_validate(r).to_item()))
+
+
+@pytest.fixture
+def queues(seeded, monkeypatch):
+    sqs = boto3.client("sqs", region_name="ap-south-1")
+    urls = {name: sqs.create_queue(QueueName=name)["QueueUrl"] for name in ("allocation", "round1")}
+    urls["accepts"] = sqs.create_queue(QueueName="accepts.fifo", Attributes={"FifoQueue": "true"})["QueueUrl"]
+    monkeypatch.setenv("ACCEPTS_QUEUE_URL", urls["accepts"])
+    monkeypatch.setenv("ALLOCATION_QUEUE_URL", urls["allocation"])
+    monkeypatch.setenv("ROUND1_QUEUE_URL", urls["round1"])
+    from warmlink.allocation import run as runs
+
+    monkeypatch.setattr(runs, "_sqs", lambda: sqs)
+
+    def drain(name):
+        msgs = sqs.receive_message(QueueUrl=urls[name], MaxNumberOfMessages=10).get("Messages", [])
+        for m in msgs:
+            sqs.delete_message(QueueUrl=urls[name], ReceiptHandle=m["ReceiptHandle"])
+        return [json.loads(m["Body"]) for m in msgs]
+
+    return drain

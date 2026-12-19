@@ -237,6 +237,7 @@ class Order(Contract):
     reason: str = Field(min_length=1, max_length=500)  # FR-7.4
     status: OrderStatus = OrderStatus.AWAITING_VOLUNTEER
     round: int | None = Field(default=1, ge=1, le=4)
+    round_started_at: datetime | None = None  # set once when the round's pings go out (Agent-2/3 claim it)
     volunteer_id: str | None = None
     accepted_at: datetime | None = None
     deadline: datetime | None = None  # FR-3.8, set on accept

@@ -12,23 +12,6 @@ from warmlink.shared import db
 from warmlink.shared.enums import RunStatus, RunTrigger
 
 
-@pytest.fixture
-def queues(seeded, monkeypatch):
-    sqs = boto3.client("sqs", region_name="ap-south-1")
-    urls = {name: sqs.create_queue(QueueName=name)["QueueUrl"] for name in ("allocation", "round1")}
-    monkeypatch.setenv("ALLOCATION_QUEUE_URL", urls["allocation"])
-    monkeypatch.setenv("ROUND1_QUEUE_URL", urls["round1"])
-    monkeypatch.setattr(runs, "_sqs", lambda: sqs)
-
-    def drain(name):
-        msgs = sqs.receive_message(QueueUrl=urls[name], MaxNumberOfMessages=10).get("Messages", [])
-        for m in msgs:
-            sqs.delete_message(QueueUrl=urls[name], ReceiptHandle=m["ReceiptHandle"])
-        return [json.loads(m["Body"]) for m in msgs]
-
-    return drain
-
-
 def orders_saved() -> list[dict]:
     return db.table("Orders").scan()["Items"]
 
