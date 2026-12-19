@@ -11,6 +11,7 @@ from aws_cdk import aws_dynamodb as ddb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_lambda_event_sources as sources
+from aws_cdk import aws_location as location
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_scheduler_targets as targets
@@ -71,6 +72,7 @@ class WarmLinkStack(Stack):
         self._inventory(env_name, removal)
         self._allocation(env_name, removal)
         self._matching(env_name, removal)
+        self._delivery(env_name, removal)
 
     def _function(
         self, name: str, handler: str, env_name: str, removal: RemovalPolicy, environment: dict | None = None,
@@ -313,7 +315,34 @@ class WarmLinkStack(Stack):
 
         processor = self._function("AcceptProcessor", "warmlink.matching.accept.handler", env_name, removal, timeout=Duration.seconds(30))
         t["Users"].grant_read_data(processor)
-        for name in ("Orders", "Pings", "TripCounters"):
+        for name in ("Orders", "Pings", "TripCounters", "Notifications"):  # Notifications: FR-4.8
             t[name].grant_read_write_data(processor)
         # One message per call: with FIFO, a failure must stop that order's later accepts, which batch size 1 gives.
         processor.add_event_source(sources.SqsEventSource(accepts, batch_size=1, report_batch_item_failures=True))
+
+    def _delivery(self, env_name: str, removal: RemovalPolicy) -> None:
+        """HLD L5 delivery steps, L6/L7 delivery views and L9 location, in one Lambda; the tracker for DF-2."""
+        t = self.tables
+        tracker = location.CfnTracker(
+            self, "VolunteerTracker", tracker_name=f"warmlink-{env_name}-volunteers",
+            description="Volunteer positions during an active trip only (FR-9.2)",
+            position_filtering="TimeBased",
+        )
+        fn = self._function("Delivery", "warmlink.delivery.handler.handler", env_name, removal, {"TRACKER_NAME": tracker.tracker_name})
+        t["Users"].grant_read_data(fn)
+        for name in ("Orders", "Bundles", "TripCounters", "Notifications", "AuditLog"):
+            t[name].grant_read_write_data(fn)
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["geo:BatchUpdateDevicePosition", "geo:GetDevicePosition"], resources=[tracker.attr_arn],
+        ))
+        get, post = apigw.HttpMethod.GET, apigw.HttpMethod.POST
+        steps = ("reached-warehouse", "goods-received", "reached-shelter", "goods-delivered", "otp", "cancel",
+                 "volunteer-reached", "goods-given", "otp/regenerate")
+        routes = {
+            "/me/orders": [get], "/me/history": [get], "/trips": [post], "/location": [post],
+            "/warehouse/orders": [get], "/shelter/deliveries": [get],
+            "/orders/{orderId}": [get], "/orders/{orderId}/location": [get],
+            **{f"/orders/{{orderId}}/{step}": [post] for step in steps},
+        }
+        routes["/orders/{orderId}/otp"] = [get, post]
+        self._routes("Delivery", fn, routes)
