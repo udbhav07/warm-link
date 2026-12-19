@@ -3,13 +3,13 @@ import { useState } from 'react'
 import { api, type Me, type StayLocation } from '../api'
 import { Field, Form } from '../ui'
 
-type StayDraft = { label: string; lat: string; lng: string }
+type StayDraft = { id: string; label: string; lat: string; lng: string }  // id: stable across removals (GPS lands on the right one)
 
 export function VolunteerProfileForm(props: { me: Me; onSaved: (me: Me) => void }) {
   const v = props.me.volunteer
   const [stays, setStays] = useState<StayDraft[]>(
-    v?.stayLocations.map((s) => ({ label: s.label, lat: String(s.point.lat), lng: String(s.point.lng) })) ?? [
-      { label: 'Home', lat: '', lng: '' },
+    v?.stayLocations.map((s) => ({ id: crypto.randomUUID(), label: s.label, lat: String(s.point.lat), lng: String(s.point.lng) })) ?? [
+      { id: crypto.randomUUID(), label: 'Home', lat: '', lng: '' },
     ],
   )
   const [capacity, setCapacity] = useState(String(v?.carryCapacityKg ?? ''))
@@ -19,13 +19,13 @@ export function VolunteerProfileForm(props: { me: Me; onSaved: (me: Me) => void 
   const [locError, setLocError] = useState('')
 
   // Functional update: the GPS callback lands later and must not overwrite edits made while it waited.
-  const setStay = (i: number, patch: Partial<StayDraft>) => setStays((cur) => cur.map((s, j) => (j === i ? { ...s, ...patch } : s)))
+  const setStay = (id: string, patch: Partial<StayDraft>) => setStays((cur) => cur.map((s) => (s.id === id ? { ...s, ...patch } : s)))
 
-  function fillFromGps(i: number) {
+  function fillFromGps(id: string) {
     setLocError('')
     // shortcut: browser geolocation stands in for the map picker until the map screen lands.
     navigator.geolocation.getCurrentPosition(
-      (p) => setStay(i, { lat: p.coords.latitude.toFixed(5), lng: p.coords.longitude.toFixed(5) }),
+      (p) => setStay(id, { lat: p.coords.latitude.toFixed(5), lng: p.coords.longitude.toFixed(5) }),
       () => setLocError('Location is off or not allowed. Type the coordinates instead.'),
       { enableHighAccuracy: true, timeout: 10000 },
     )
@@ -51,19 +51,19 @@ export function VolunteerProfileForm(props: { me: Me; onSaved: (me: Me) => void 
       }}
     >
       <h2>Where you stay</h2>
-      {stays.map((s, i) => (
-        <fieldset key={i}>
-          <Field label="Label" value={s.label} onChange={(label) => setStay(i, { label })} />
+      {stays.map((s) => (
+        <fieldset key={s.id}>
+          <Field label="Label" value={s.label} onChange={(label) => setStay(s.id, { label })} />
           <div className="row">
-            <Field label="Latitude" value={s.lat} onChange={(lat) => setStay(i, { lat })} inputMode="decimal" />
-            <Field label="Longitude" value={s.lng} onChange={(lng) => setStay(i, { lng })} inputMode="decimal" />
+            <Field label="Latitude" value={s.lat} onChange={(lat) => setStay(s.id, { lat })} inputMode="decimal" />
+            <Field label="Longitude" value={s.lng} onChange={(lng) => setStay(s.id, { lng })} inputMode="decimal" />
           </div>
           <div className="row">
-            <button type="button" className="secondary" onClick={() => fillFromGps(i)}>
+            <button type="button" className="secondary" onClick={() => fillFromGps(s.id)}>
               Use my location
             </button>
             {stays.length > 1 && (
-              <button type="button" className="secondary" onClick={() => setStays(stays.filter((_, j) => j !== i))}>
+              <button type="button" className="secondary" onClick={() => setStays((cur) => cur.filter((x) => x.id !== s.id))}>
                 Remove
               </button>
             )}
@@ -72,7 +72,7 @@ export function VolunteerProfileForm(props: { me: Me; onSaved: (me: Me) => void 
       ))}
       {locError && <p className="error">{locError}</p>}
       {stays.length < 3 && (
-        <button type="button" className="secondary" onClick={() => setStays([...stays, { label: '', lat: '', lng: '' }])}>
+        <button type="button" className="secondary" onClick={() => setStays((cur) => [...cur, { id: crypto.randomUUID(), label: '', lat: '', lng: '' }])}>
           Add another place
         </button>
       )}
