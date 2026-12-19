@@ -253,6 +253,7 @@ export const api = {
   adminRun: (runId: string) => call<AdminRun & { orders: AdminOrder[] }>('GET', `/admin/runs/${encodeURIComponent(runId)}`),
   adminCancel: (orderId: string, reason: string) => call<AdminOrder>('POST', `/admin/orders/${encodeURIComponent(orderId)}/cancel`, { reason }),
   adminMarkLost: (orderId: string) => call<AdminOrder>('POST', `/admin/orders/${encodeURIComponent(orderId)}/mark-lost`),
+  simulateColdSnap: (district: string) => call<{ district: string; active: boolean; run: 'started' | 'quiet_hours' | 'no_shelters' }>('POST', '/admin/cold-snap', { district }),
   adminFlags: () => call<{ flags: AdminFlag[] }>('GET', '/admin/flags'),
   runAllocation: () => call<{ started: boolean }>('POST', '/admin/agents/agent1/run'),
   deactivate: (id: string) => call<AdminUser>('POST', `/admin/users/${encodeURIComponent(id)}/deactivate`),

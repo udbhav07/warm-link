@@ -154,6 +154,8 @@ export function Orders() {
 }
 
 const KIND: Record<string, string> = {
+  weather_down: 'Weather forecast down',
+  cold_snap: 'Cold snap active',
   problem_report: 'Problem reported',
   otp_lockout: 'Delivery code locked', no_show: 'No-show', unassigned: 'No volunteer', unresolved: 'Unresolved goods',
   gps_unverified: 'GPS unverified', weight_estimate: 'Weight guessed', urgency_read: 'Urgency guessed',

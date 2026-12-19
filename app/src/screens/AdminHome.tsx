@@ -30,7 +30,41 @@ function RunNow() {
         Run allocation now
       </button>
       {note && <p className="hint">{note}</p>}
+      <ColdSnap />
     </section>
+  )
+}
+
+/** FR-7.6 for the demo: a district's snap starts now, with an extra run unless it's quiet hours. */
+function ColdSnap() {
+  const [district, setDistrict] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function go(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setNote('')
+    try {
+      const r = await api.simulateColdSnap(district.trim())
+      setNote({
+        started: `Cold snap in ${r.district}: blankets and sweaters get urgency +2, and an extra run has started.`,
+        quiet_hours: `Cold snap in ${r.district}: the boost applies at the next run (no extra run during quiet hours).`,
+        no_shelters: `No shelters in ${r.district}. Use the district name from the shelter's account.`,
+      }[r.run])
+    } catch (err) {
+      setNote((err as ApiError).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={go}>
+      <label>
+        Simulate a cold snap in district <input value={district} maxLength={100} required onChange={(e) => setDistrict(e.target.value)} />
+      </label>
+      <button type="submit" className="secondary" disabled={busy || !district.trim()}>Simulate cold snap</button>
+      {note && <p className="hint">{note}</p>}
+    </form>
   )
 }
 
