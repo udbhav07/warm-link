@@ -249,6 +249,8 @@ export const api = {
   adminOrders: (status?: string) => call<{ orders: AdminOrder[] }>('GET', '/admin/orders' + (status ? `?status=${status}` : '')),
   adminRuns: () => call<{ runs: AdminRun[] }>('GET', '/admin/runs'),
   adminRun: (runId: string) => call<AdminRun & { orders: AdminOrder[] }>('GET', `/admin/runs/${encodeURIComponent(runId)}`),
+  adminCancel: (orderId: string, reason: string) => call<AdminOrder>('POST', `/admin/orders/${encodeURIComponent(orderId)}/cancel`, { reason }),
+  adminMarkLost: (orderId: string) => call<AdminOrder>('POST', `/admin/orders/${encodeURIComponent(orderId)}/mark-lost`),
   adminFlags: () => call<{ flags: AdminFlag[] }>('GET', '/admin/flags'),
   runAllocation: () => call<{ started: boolean }>('POST', '/admin/agents/agent1/run'),
   deactivate: (id: string) => call<AdminUser>('POST', `/admin/users/${encodeURIComponent(id)}/deactivate`),
@@ -285,6 +287,7 @@ export const api = {
   placeOrders: (role: 'warehouse' | 'shelter') =>
     call<{ orders: PlaceOrder[] }>('GET', role === 'warehouse' ? '/warehouse/orders' : '/shelter/deliveries'),
   volunteerReached: (orderId: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/volunteer-reached`),
+  goodsReturned: (orderId: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/goods-returned`),
   goodsGiven: (orderId: string) => call<PlaceOrder>('POST', `/orders/${encodeURIComponent(orderId)}/goods-given`),
   orderLocation: (orderId: string) => call<Position>('GET', `/orders/${encodeURIComponent(orderId)}/location`),
   showCode: (orderId: string) => call<{ code: string; expiresAt: string }>('GET', `/orders/${encodeURIComponent(orderId)}/otp`),

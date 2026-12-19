@@ -24,6 +24,9 @@ const LABEL: Partial<Record<OrderStatus, string>> = {
   expired: 'Missed pickup',
   cancelled: 'Cancelled',
   unassigned: 'No volunteer found',
+  unresolved: 'Cancelled after handover: goods with the volunteer',
+  returned: 'Goods returned',
+  lost: 'Goods lost',
 }
 
 export function PlaceDeliveries(props: { role: 'warehouse' | 'shelter' }) {
@@ -150,6 +153,14 @@ function Detail(props: { role: 'warehouse' | 'shelter'; order: PlaceOrder; onBac
         <button type="button" disabled={busy} onClick={() => act(() => api.goodsGiven(o.orderId))}>
           Goods given
         </button>
+      )}
+      {role === 'warehouse' && o.status === 'unresolved' && (
+        <>
+          <p className="hint">Admin cancelled this after handover. Tap when the goods are back on your shelf.</p>
+          <button type="button" disabled={busy} onClick={() => act(() => api.goodsReturned(o.orderId))}>
+            Goods returned
+          </button>
+        </>
       )}
       {role === 'shelter' && o.status === 'awaiting_otp' && <ShowCode orderId={o.orderId} />}
     </section>

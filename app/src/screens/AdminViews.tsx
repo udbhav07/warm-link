@@ -6,7 +6,57 @@ function when(iso?: string) {
   return iso ? new Date(iso).toLocaleString() : ''
 }
 
-function OrderRow({ o }: { o: AdminOrder }) {
+const ENDED = ['completed', 'unassigned', 'expired', 'cancelled', 'returned', 'lost', 'unresolved']
+
+/** FR-6.5: cancel needs a reason; Unresolved goods can only be marked lost. */
+function OrderActions({ o, onChange }: { o: AdminOrder; onChange: (o: AdminOrder) => void }) {
+  const [reason, setReason] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function act(fn: () => Promise<AdminOrder>) {
+    setBusy(true)
+    setError('')
+    try {
+      onChange(await fn())
+      setAsking(false)
+    } catch (e) {
+      setError((e as ApiError).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (o.status === 'unresolved')
+    return (
+      <div>
+        <button type="button" className="secondary" disabled={busy} onClick={() => act(() => api.adminMarkLost(o.orderId))}>
+          Mark goods lost
+        </button>
+        {error && <p className="error">{error}</p>}
+      </div>
+    )
+  if (ENDED.includes(o.status)) return null
+  if (!asking)
+    return (
+      <button type="button" className="secondary" onClick={() => setAsking(true)}>
+        Cancel delivery
+      </button>
+    )
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); act(() => api.adminCancel(o.orderId, reason.trim())) }}>
+      <label>
+        Reason <input value={reason} maxLength={300} required onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <button type="submit" disabled={busy || !reason.trim()}>Confirm cancel</button>{' '}
+      <button type="button" className="secondary" onClick={() => setAsking(false)}>Keep</button>
+      {error && <p className="error">{error}</p>}
+    </form>
+  )
+}
+
+function OrderRow({ o: listed }: { o: AdminOrder }) {
+  const [changed, setO] = useState<AdminOrder | null>(null) // the answer to this row's own cancel or lost
+  const o = changed ?? listed
   return (
     <li>
       <div>
@@ -19,6 +69,7 @@ function OrderRow({ o }: { o: AdminOrder }) {
         </div>
         <div className="hint">{o.reason}</div>
       </div>
+      <OrderActions o={o} onChange={setO} />
     </li>
   )
 }
