@@ -61,15 +61,20 @@ def create_user(user: User) -> None:
 def save_profile(user: User, old_phone: str) -> None:
     """Update a user row; a phone change moves the phone claim in the same transaction."""
     name = db.table("Users").name
-    # Only over an active row: an admin deactivation that lands first must not be written back as active.
+    # Only over an active row: an admin deactivation that lands first must not be written back as active. And the
+    # Available toggle (its own endpoint) must still be what this save copied, or the save would undo it.
+    cond, values = "#s = :active", {":active": UserStatus.ACTIVE.value}
+    if user.volunteer:
+        cond += " AND (attribute_not_exists(volunteer) OR volunteer.available = :seen)"
+        values[":seen"] = user.volunteer.available
     ops = [
         {
             "Put": {
                 "TableName": name,
                 "Item": db.to_ddb(user.to_item()),
-                "ConditionExpression": "#s = :active",
+                "ConditionExpression": cond,
                 "ExpressionAttributeNames": {"#s": "status"},
-                "ExpressionAttributeValues": {":active": UserStatus.ACTIVE.value},
+                "ExpressionAttributeValues": values,
             }
         }
     ]
@@ -97,6 +102,9 @@ def save_profile(user: User, old_phone: str) -> None:
         if e.response["Error"]["Code"] == "TransactionCanceledException":
             reasons = e.response.get("CancellationReasons") or []
             if reasons and reasons[0].get("Code") == "ConditionalCheckFailed":
+                row = db.table("Users").get_item(Key={"userId": user.user_id}, ConsistentRead=True).get("Item") or {}
+                if row.get("status") == UserStatus.ACTIVE.value:
+                    raise ApiError(409, "changed", "Your profile changed meanwhile. Reload and save again.") from None
                 raise ApiError(403, "deactivated", "This account has been deactivated.") from None
             raise ApiError(409, "conflict", "This phone number is already registered.") from None
         raise

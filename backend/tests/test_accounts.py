@@ -176,6 +176,20 @@ def test_available_toggle(aws):
     assert http("PATCH /me/availability", {"available": True}, sub=make_admin(aws))["status"] == 403  # volunteers only
 
 
+def test_a_profile_save_from_a_stale_read_cant_undo_the_toggle(aws, monkeypatch):
+    sub = signup(aws, "asha@example.com", "+919876543210")["sub"]
+    http("PATCH /me", {"volunteer": PROFILE}, sub=sub)
+    from warmlink.accounts import profile
+    from warmlink.shared.models import User
+
+    stale = User.model_validate(db.from_ddb(db.table("Users").get_item(Key={"userId": sub})["Item"]))  # available: on
+    http("PATCH /me/availability", {"available": False}, sub=sub)
+    with pytest.raises(Exception) as e:
+        profile.patch_me(stale, profile.api.PatchMeRequest.model_validate({"volunteer": PROFILE | {"tripsPerDay": 3}}))
+    assert getattr(e.value, "code", "") == "changed"
+    assert db.table("Users").get_item(Key={"userId": sub})["Item"]["volunteer"]["available"] is False
+
+
 def test_phone_change_moves_the_claim(aws):
     a = signup(aws, "asha@example.com", "+919876543210")["sub"]
     b = signup(aws, "ravi@example.com", "+919812345678")["sub"]

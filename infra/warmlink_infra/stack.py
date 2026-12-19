@@ -374,7 +374,8 @@ class WarmLinkStack(Stack):
         self._can_set_timers(fn)  # a volunteer cancel re-enters the round (FR-8.7)
 
         # Pickup deadline sweeper (HLD L17, FR-3.8): every :00 and :30 (so 04:30 and 16:30), plus 04:50 and 16:50,
-        # which finish before the 05:00 and 17:00 runs take the lock, so no-shows' pieces are in those runs.
+        # which finish before the 05:00 and 17:00 runs take the lock, so most no-shows' pieces are in those runs. An
+        # order at the warehouse at its deadline gets 30 min more and, if it expires, waits for the following run.
         sweeper = self._function("DeadlineSweeper", "warmlink.delivery.sweeper.handler", env_name, removal, timeout=Duration.minutes(5))
         for name in ("Orders", "Bundles", "Requests", "Notifications", "AuditLog"):
             t[name].grant_read_write_data(sweeper)
