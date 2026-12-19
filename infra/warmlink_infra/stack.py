@@ -362,7 +362,7 @@ class WarmLinkStack(Stack):
 
     def _can_push(self, fn: lambda_.Function) -> None:
         """Notices also go to the phone app (shared/push.py): publish to its SNS endpoints, forget dead ones."""
-        fn.add_to_role_policy(iam.PolicyStatement(actions=["sns:Publish"], resources=[
+        fn.add_to_role_policy(iam.PolicyStatement(actions=["sns:Publish", "sns:GetEndpointAttributes"], resources=[
             self.format_arn(service="sns", resource="endpoint", resource_name=f"GCM/{PUSH_APP}/*")]))
         self.tables["Users"].grant(fn, "dynamodb:GetItem", "dynamodb:UpdateItem")
 
