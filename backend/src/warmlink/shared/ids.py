@@ -31,3 +31,8 @@ def is_bundle_id(value: str) -> bool:
 def new_request_id(now: datetime) -> str:
     """Sorts by creation time, so a shelter's requests list newest first with one query."""
     return now.strftime("R%Y%m%d%H%M%S") + "".join(secrets.choice(BUNDLE_ID_ALPHABET) for _ in range(4))
+
+
+def new_run_id(now: datetime) -> str:
+    """Sortable by start time; the random tail keeps two runs started in the same second apart."""
+    return now.strftime("A%Y%m%d%H%M%S") + "".join(secrets.choice(BUNDLE_ID_ALPHABET) for _ in range(3))

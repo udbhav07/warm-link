@@ -283,6 +283,14 @@ class AgentRun(Contract):
     planned_order_ids: list[str] = []
     cut_pairs: list[tuple[str, str]] = []  # (warehouseId, shelterId) cut by an island split
     error: str | None = None
+    # Run row: how many instances were started and how many are still running (the last one finishes the run).
+    instances: int = Field(default=0, ge=0)
+    running: int = Field(default=0, ge=0)
+    left_out: list[str] = []  # shelters with open lines but no usable pair this run
+    # Instance row: the validated plan, saved before any order is written, so a retry resumes it (plan §2.1a step 8).
+    plan: list[dict] = []
+    skipped_order_ids: list[str] = []  # stock or open quantities changed before save (FR-7.3c)
+    finished_at: datetime | None = None
 
 
 # ---------------------------------------------------------------- Small tables

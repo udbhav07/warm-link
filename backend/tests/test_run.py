@@ -1,0 +1,105 @@
+"""Agent-1 run orchestration: lock, fan-out, resumable instances, hand-over to Agent-2 (plan §2.1a, FR-7.3c)."""
+
+import json
+from datetime import timedelta
+
+import boto3
+import pytest
+
+from conftest import ASSIGNMENT_NOW as NOW
+from warmlink.allocation import run as runs
+from warmlink.shared import db
+from warmlink.shared.enums import RunStatus, RunTrigger
+
+
+@pytest.fixture
+def queues(seeded, monkeypatch):
+    sqs = boto3.client("sqs", region_name="ap-south-1")
+    urls = {name: sqs.create_queue(QueueName=name)["QueueUrl"] for name in ("allocation", "round1")}
+    monkeypatch.setenv("ALLOCATION_QUEUE_URL", urls["allocation"])
+    monkeypatch.setenv("ROUND1_QUEUE_URL", urls["round1"])
+    monkeypatch.setattr(runs, "_sqs", lambda: sqs)
+
+    def drain(name):
+        msgs = sqs.receive_message(QueueUrl=urls[name], MaxNumberOfMessages=10).get("Messages", [])
+        for m in msgs:
+            sqs.delete_message(QueueUrl=urls[name], ReceiptHandle=m["ReceiptHandle"])
+        return [json.loads(m["Body"]) for m in msgs]
+
+    return drain
+
+
+def orders_saved() -> list[dict]:
+    return db.table("Orders").scan()["Items"]
+
+
+def test_a_full_run_saves_orders_and_hands_over_to_agent2(queues):
+    started = runs.start(RunTrigger.MANUAL, NOW)
+    assert started["status"] == "started" and started["instances"] == 1
+    [msg] = queues("allocation")
+    assert runs.run_instance(msg["runId"], msg["instance"]) == RunStatus.COMMITTED
+    assert len(orders_saved()) == 8
+    assert all(o["orderId"].startswith(f"{msg['runId']}#1#") for o in orders_saved())
+    run = runs._get_run(msg["runId"], "run")
+    assert run.status == RunStatus.COMMITTED and run.running == 0 and run.left_out == ["S6"]
+    assert queues("round1") == [{"runId": msg["runId"]}]
+    assert not db.table("Config").get_item(Key={"pk": runs.LOCK_KEY}).get("Item")  # lock released
+
+
+def test_a_second_run_waits_for_the_lock(queues):
+    first = runs.start(RunTrigger.SCHEDULED, NOW)
+    second = runs.start(RunTrigger.COLD_SNAP, NOW)
+    assert second == {"runId": None, "status": "locked", "heldBy": first["runId"]}
+
+
+def test_an_expired_lock_is_taken_over(queues):
+    runs.take_lock("crashed", NOW - timedelta(hours=2))
+    assert runs.start(RunTrigger.SCHEDULED, NOW)["status"] == "started"
+
+
+def test_a_redelivered_message_does_nothing_twice(queues):
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    runs.run_instance(msg["runId"], msg["instance"])
+    queues("round1")
+    assert runs.run_instance(msg["runId"], msg["instance"]) is None
+    assert len(orders_saved()) == 8 and queues("round1") == []
+
+
+def test_a_crash_mid_save_resumes_the_saved_plan(queues, monkeypatch):
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    real_save, calls = runs.save, {"n": 0}
+
+    def crash_after_three(order):
+        calls["n"] += 1
+        if calls["n"] == 4:
+            raise RuntimeError("Lambda timed out")
+        return real_save(order)
+
+    monkeypatch.setattr(runs, "save", crash_after_three)
+    with pytest.raises(RuntimeError):
+        runs.run_instance(msg["runId"], msg["instance"])
+    assert len(orders_saved()) == 3
+    assert runs._get_run(msg["runId"], msg["instance"]).status == RunStatus.COMMITTING
+
+    # Stock changes before the retry; a fresh plan would differ, the resumed one must not.
+    monkeypatch.setattr(runs, "save", real_save)
+    monkeypatch.setattr(runs, "plan_instance", lambda *a, **k: pytest.fail("re-planned instead of resuming"))
+    assert runs.run_instance(msg["runId"], msg["instance"]) == RunStatus.COMMITTED
+    assert len(orders_saved()) == 8
+
+
+def test_a_run_with_nothing_to_do_finishes_at_once(ddb, monkeypatch):
+    monkeypatch.setenv("ALLOCATION_QUEUE_URL", "unused")
+    result = runs.start(RunTrigger.SCHEDULED, NOW)
+    assert result["instances"] == 0
+    assert runs._get_run(result["runId"], "run").status == RunStatus.COMMITTED
+    assert not db.table("Config").get_item(Key={"pk": runs.LOCK_KEY}).get("Item")
+
+
+def test_the_sqs_handler_reports_failures_per_message(queues, monkeypatch):
+    monkeypatch.setattr(runs, "run_instance", lambda r, i: (_ for _ in ()).throw(RuntimeError("boom")) if i == "bad" else None)
+    event = {"Records": [{"messageId": "1", "body": json.dumps({"runId": "x", "instance": "ok"})},
+                         {"messageId": "2", "body": json.dumps({"runId": "x", "instance": "bad"})}]}
+    assert runs.instance_handler(event, None) == {"batchItemFailures": [{"itemIdentifier": "2"}]}

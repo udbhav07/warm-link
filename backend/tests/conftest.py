@@ -1,8 +1,13 @@
+import json
+from datetime import datetime
+from pathlib import Path
+
 import boto3
 import pytest
 from moto import mock_aws
 
 from warmlink.shared import db
+from warmlink.shared.models import Bundle, Request, User
 from warmlink.shared.tables import TABLES
 
 
@@ -31,3 +36,19 @@ def ddb(monkeypatch):
                 ]
             client.create_table(**args)
         yield client
+
+
+ASSIGNMENT = json.loads((Path(__file__).parent / "fixtures" / "assignment" / "seed.json").read_text())
+ASSIGNMENT_NOW = datetime.fromisoformat(ASSIGNMENT["runAt"])
+
+
+@pytest.fixture
+def seeded(ddb):
+    """The Assignment fixture loaded into the tables."""
+    for kind in ("warehouses", "shelters", "volunteers"):
+        for u in ASSIGNMENT[kind]:
+            db.table("Users").put_item(Item=db.to_ddb(User.model_validate(u).to_item()))
+    for b in ASSIGNMENT["bundles"]:
+        db.table("Bundles").put_item(Item=db.to_ddb(Bundle.model_validate(b).to_item()))
+    for r in ASSIGNMENT["requests"]:
+        db.table("Requests").put_item(Item=db.to_ddb(Request.model_validate(r).to_item()))
