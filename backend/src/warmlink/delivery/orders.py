@@ -121,15 +121,16 @@ def _release(request: Request, give: dict[int, int]) -> dict | None:
     }}
 
 
-def give_back(o: Order, order_update: dict, *, frm: str = "reservedCount", also: list[dict] | None = None) -> bool:
-    """One transaction: the order's own change, its pieces `frm` -> Available, its request lines back to Open, plus
+def give_back(o: Order, order_update: dict, *, frm: str = "reservedCount", to: str = "availableCount",
+              also: list[dict] | None = None) -> bool:
+    """One transaction: the order's own change, its pieces `frm` -> `to`, its request lines back to Open, plus
     `also` (a trip counter). False when the order's own condition failed (someone else moved it first)."""
     give: dict[str, dict[int, int]] = {}
     for line in o.lines:
         give.setdefault(line.request_id, {})
         give[line.request_id][line.line_no] = give[line.request_id].get(line.line_no, 0) + line.qty
     for _attempt in range(3):  # a shelter edit can bump a request's version mid-way; read again and retry
-        stock = move_stock(o, frm, "availableCount")
+        stock = move_stock(o, frm, to)
         items = [{"Update": order_update}, *stock, *(also or [])]
         for rid, lines in sorted(give.items()):
             item = db.table("Requests").get_item(Key={"shelterId": o.shelter_id, "requestId": rid}, ConsistentRead=True).get("Item")
@@ -235,7 +236,9 @@ def goods_returned(order: Order, warehouse_id: str, at: datetime) -> None:
 
 
 def mark_lost(order: Order, admin_id: str, at: datetime) -> None:
-    advance(order, S.LOST, Actor.ADMIN, also=move_stock(order, "unresolvedCount", "lostCount"))
+    """The goods are gone, but the shelter still needs them: its request lines reopen for the next run."""
+    if not give_back(order, order_update(order, S.LOST, Actor.ADMIN), frm="unresolvedCount", to="lostCount"):
+        raise _changed()
     audit(order, admin_id, "marked_lost", at, to=S.LOST)
 
 

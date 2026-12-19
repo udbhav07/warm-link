@@ -46,7 +46,8 @@ for _s in AFTER_GOODS_GIVEN:
 
 TERMINAL = frozenset({S.COMPLETED, S.UNASSIGNED, S.EXPIRED, S.CANCELLED, S.RETURNED, S.LOST})
 
-# Exits that send quantities back to Available and request lines back to Open.
+# Exits that send quantities back to Available and request lines back to Open. LOST reopens the lines too, but its
+# pieces go to Lost (FR-6.5).
 RETURNS_STOCK = frozenset({S.UNASSIGNED, S.EXPIRED, S.CANCELLED, S.RETURNED})
 
 

@@ -158,9 +158,11 @@ def test_cancel_after_handover_waits_as_unresolved_until_returned(ran):
 def test_unresolved_goods_can_be_marked_lost_by_admin_only(ran):
     o = handed_over(first_order())
     post("POST /admin/orders/{id}/cancel", o.order_id, {"reason": "gone"})
-    before = counts(o)
+    before, wanted = counts(o), open_qty(o)
     assert post("POST /admin/orders/{id}/mark-lost", o.order_id)["body"]["status"] == "lost"
     assert counts(o)["lost"] == before["lost"] + o.lines[0].qty and counts(o)["unresolved"] == before["unresolved"] - o.lines[0].qty
+    assert counts(o)["available"] == before["available"]  # lost pieces never come back
+    assert open_qty(o) == wanted + o.lines[0].qty  # but the shelter's need reopens
     assert post("POST /admin/orders/{id}/mark-lost", o.order_id)["status"] == 409
 
 
