@@ -1,14 +1,16 @@
-"""HLD L8: what an Admin sees across the system (FR-6.2 orders and requests, FR-6.3 runs, FR-6.5 flags).
+"""HLD L8: what an Admin sees across the system (FR-6.2 orders and requests, FR-6.3 runs, FR-6.5 flags), plus
+cancelling a delivery and marking Unresolved goods lost (FR-6.5).
 
 shortcut: every view scans its tables, fine at hackathon size; add status and run indexes before real use.
 """
 
 from boto3.dynamodb.conditions import Key
 
+from warmlink.delivery import orders as delivery
 from warmlink.shared import api, db
 from warmlink.shared.enums import OrderStatus as S
 from warmlink.shared.enums import Role
-from warmlink.shared.http import ApiError, api_handler, caller, respond
+from warmlink.shared.http import ApiError, api_handler, caller, parse, respond
 from warmlink.shared.models import AgentRun, Bundle, Order, Request, User
 
 ACTIVE = {S.CONFIRMED, S.TRIP_STARTED, S.AT_WAREHOUSE, S.WH_VOLUNTEER_REACHED, S.GOODS_GIVEN, S.GOODS_RECEIVED,
@@ -124,7 +126,7 @@ def list_flags() -> api.AdminFlagList:
 
 @api_handler
 def handler(event: dict) -> dict:
-    caller(event, Role.ADMIN)
+    me = caller(event, Role.ADMIN)
     route = event["routeKey"]
     params = event.get("queryStringParameters") or {}
     if route == "GET /admin/orders":
@@ -137,4 +139,11 @@ def handler(event: dict) -> dict:
         return respond(200, run_detail(event["pathParameters"]["runId"]))
     if route == "GET /admin/flags":
         return respond(200, list_flags())
+    if route in ("POST /admin/orders/{id}/cancel", "POST /admin/orders/{id}/mark-lost"):
+        o, at = delivery.load(event["pathParameters"]["id"]), delivery.now()
+        if route.endswith("/cancel"):
+            delivery.admin_cancel(o, me.user_id, parse(event, api.CancelRequest).reason, at)
+        else:
+            delivery.mark_lost(o, me.user_id, at)
+        return respond(200, order_view(delivery.load(o.order_id), Names()))
     raise ApiError(404, "not_found", "No such route.")

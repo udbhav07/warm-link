@@ -74,3 +74,95 @@ def test_a_skipped_order_isnt_counted_in_the_run_list(ran):
     db.table("Orders").delete_item(Key={"orderId": gone})  # skipped at save: never written
     [run] = call("GET /admin/runs")["body"]["runs"]
     assert run["orderCount"] == len(call("GET /admin/runs/{runId}", run_id=ran)["body"]["orders"])
+
+
+# ---------------------------------------------------------------- cancel, Goods returned, Lost (FR-6.5)
+
+from warmlink.delivery import handler as place_handler  # noqa: E402
+from warmlink.delivery import orders as delivery  # noqa: E402
+from warmlink.shared.models import Bundle, Order, Request  # noqa: E402
+
+
+def post(route: str, oid: str, body: dict | None = None) -> dict:
+    event = {"routeKey": route, "body": json.dumps(body) if body else None, "pathParameters": {"id": oid},
+             "requestContext": {"authorizer": {"jwt": {"claims": {"sub": "A1"}}}}}
+    r = handler.handler(event, None)
+    return {"status": r["statusCode"], "body": json.loads(r["body"]) if r["body"] else None}
+
+
+def first_order() -> Order:
+    return Order.model_validate(db.from_ddb(sorted(db.table("Orders").scan()["Items"], key=lambda i: i["orderId"])[0]))
+
+
+def counts(o: Order) -> dict:
+    b = Bundle.model_validate(db.from_ddb(db.table("Bundles").get_item(
+        Key={"warehouseId": o.warehouse_id, "bundleId": o.lines[0].bundle_id})["Item"]))
+    return {"available": b.available_count, "reserved": b.reserved_count, "handedOver": b.handed_over_count,
+            "unresolved": b.unresolved_count, "lost": b.lost_count}
+
+
+def open_qty(o: Order) -> int:
+    line = o.lines[0]
+    r = Request.model_validate(db.from_ddb(db.table("Requests").get_item(
+        Key={"shelterId": o.shelter_id, "requestId": line.request_id})["Item"]))
+    return next(x.open_qty for x in r.lines if x.line_no == line.line_no)
+
+
+def handed_over(o: Order) -> Order:
+    """The order confirmed to V02 and its goods given, as the delivery flow leaves it."""
+    db.table("Orders").update_item(Key={"orderId": o.order_id}, UpdateExpression="SET volunteerId = :v, acceptedAt = :a",
+                                   ExpressionAttributeValues={":v": "V02", ":a": ASSIGNMENT_NOW.isoformat()})
+    o = delivery.load(o.order_id)
+    o = o.model_copy(update={"status": "goods_given"})
+    db.table("Orders").meta.client.transact_write_items(TransactItems=[
+        {"Update": {"TableName": db.table("Orders").name, "Key": {"orderId": o.order_id},
+                    "UpdateExpression": "SET #s = :s", "ExpressionAttributeNames": {"#s": "status"},
+                    "ExpressionAttributeValues": {":s": "goods_given"}}},
+        *delivery.move_stock(o, "reservedCount", "handedOverCount")])
+    return delivery.load(o.order_id)
+
+
+def test_cancel_before_pickup_gives_stock_requests_and_the_trip_back(ran):
+    o = first_order()
+    before, wanted = counts(o), open_qty(o)
+    db.table("Orders").update_item(Key={"orderId": o.order_id},
+                                   UpdateExpression="SET #s = :s, volunteerId = :v, acceptedAt = :a",
+                                   ExpressionAttributeNames={"#s": "status"},
+                                   ExpressionAttributeValues={":s": "confirmed", ":v": "V02", ":a": ASSIGNMENT_NOW.isoformat()})
+    day = ASSIGNMENT_NOW.date().isoformat()
+    db.table("TripCounters").put_item(Item={"volunteerId": "V02", "date": day, "confirmedTrips": 1})
+    r = post("POST /admin/orders/{id}/cancel", o.order_id, {"reason": "shelter closed"})
+    assert r["status"] == 200 and r["body"]["status"] == "cancelled"
+    q = o.lines[0].qty
+    assert counts(o)["available"] == before["available"] + q and counts(o)["reserved"] == before["reserved"] - q
+    assert open_qty(o) == wanted + q
+    assert db.table("TripCounters").get_item(Key={"volunteerId": "V02", "date": day})["Item"]["confirmedTrips"] == 0
+    assert post("POST /admin/orders/{id}/cancel", o.order_id, {"reason": "again"})["status"] == 409
+
+
+def test_cancel_after_handover_waits_as_unresolved_until_returned(ran):
+    o = handed_over(first_order())
+    q, wanted = o.lines[0].qty, open_qty(o)
+    before = counts(o)
+    assert post("POST /admin/orders/{id}/cancel", o.order_id, {"reason": "volunteer unreachable"})["body"]["status"] == "unresolved"
+    assert counts(o)["unresolved"] == before["unresolved"] + q and counts(o)["handedOver"] == before["handedOver"] - q
+    assert open_qty(o) == wanted  # the goods aren't back yet
+    event = {"routeKey": "POST /orders/{orderId}/goods-returned", "body": None, "pathParameters": {"orderId": o.order_id},
+             "requestContext": {"authorizer": {"jwt": {"claims": {"sub": o.warehouse_id}}}}}
+    assert place_handler.handler(event, None)["statusCode"] == 200
+    assert delivery.load(o.order_id).status == "returned"
+    assert counts(o)["available"] == before["available"] + q and counts(o)["unresolved"] == before["unresolved"]
+    assert open_qty(o) == wanted + q
+
+
+def test_unresolved_goods_can_be_marked_lost_by_admin_only(ran):
+    o = handed_over(first_order())
+    post("POST /admin/orders/{id}/cancel", o.order_id, {"reason": "gone"})
+    before = counts(o)
+    assert post("POST /admin/orders/{id}/mark-lost", o.order_id)["body"]["status"] == "lost"
+    assert counts(o)["lost"] == before["lost"] + o.lines[0].qty and counts(o)["unresolved"] == before["unresolved"] - o.lines[0].qty
+    assert post("POST /admin/orders/{id}/mark-lost", o.order_id)["status"] == 409
+
+
+def test_cancel_needs_a_reason(ran):
+    assert post("POST /admin/orders/{id}/cancel", first_order().order_id, {})["status"] == 400

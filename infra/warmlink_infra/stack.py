@@ -240,13 +240,17 @@ class WarmLinkStack(Stack):
         )
 
     def _admin(self, env_name: str, removal: RemovalPolicy) -> None:
-        """HLD L8: the Admin views (FR-6.2, FR-6.3, FR-6.5). Read-only."""
+        """HLD L8: the Admin views (FR-6.2, FR-6.3, FR-6.5), cancelling a delivery and marking goods lost (FR-6.5)."""
         admin = self._function("Admin", "warmlink.admin.handler.handler", env_name, removal)
-        for name in ("Users", "Orders", "Requests", "Bundles", "AgentRuns"):
-            self.tables[name].grant_read_data(admin)
-        get = [apigw.HttpMethod.GET]
+        self.tables["Users"].grant_read_data(admin)
+        self.tables["AgentRuns"].grant_read_data(admin)
+        for name in ("Orders", "Requests", "Bundles", "TripCounters", "Notifications", "AuditLog"):
+            self.tables[name].grant_read_write_data(admin)
+        self._can_push(admin)  # the cancel notice
+        get, post = [apigw.HttpMethod.GET], [apigw.HttpMethod.POST]
         self._routes("Admin", admin, {"/admin/orders": get, "/admin/requests": get, "/admin/runs": get,
-                                      "/admin/runs/{runId}": get, "/admin/flags": get})
+                                      "/admin/runs/{runId}": get, "/admin/flags": get,
+                                      "/admin/orders/{id}/cancel": post, "/admin/orders/{id}/mark-lost": post})
 
     def _queue(self, name: str, env_name: str, visibility: Duration, fifo: bool = False) -> sqs.Queue:
         """Every queue gets a dead-letter queue after 3 failed attempts (plan §2.2). A FIFO queue needs a FIFO DLQ."""
@@ -392,7 +396,7 @@ class WarmLinkStack(Stack):
         )
         fn = self._function("Delivery", "warmlink.delivery.handler.handler", env_name, removal, {"TRACKER_NAME": tracker.tracker_name})
         t["Users"].grant_read_data(fn)
-        for name in ("Orders", "Bundles", "TripCounters", "Notifications", "AuditLog"):
+        for name in ("Orders", "Bundles", "TripCounters", "Notifications", "AuditLog", "Requests"):  # Requests: Goods returned reopens lines
             t[name].grant_read_write_data(fn)
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["geo:BatchUpdateDevicePosition", "geo:GetDevicePosition"], resources=[tracker.attr_arn],
@@ -416,7 +420,7 @@ class WarmLinkStack(Stack):
             )
         get, post = apigw.HttpMethod.GET, apigw.HttpMethod.POST
         steps = ("reached-warehouse", "goods-received", "reached-shelter", "goods-delivered", "otp", "cancel",
-                 "volunteer-reached", "goods-given", "otp/regenerate")
+                 "volunteer-reached", "goods-given", "goods-returned", "otp/regenerate")
         routes = {
             "/me/orders": [get], "/me/history": [get], "/trips": [post], "/location": [post],
             "/warehouse/orders": [get], "/shelter/deliveries": [get],
