@@ -1,12 +1,13 @@
 // Volunteer: My orders and trip grouping (FR-3.4a, FR-3.4b), the delivery flow (DF-1 to DF-11), cancel (FR-3.7)
 // and history (FR-3.9). A grouped trip runs each warehouse stop, then each shelter stop, as one step for all its orders.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError, type Point, type VolunteerOrder, type VolunteerStep } from '../api'
+import { api, ApiError, type VolunteerOrder, type VolunteerStep } from '../api'
 import { mapsLink, metres } from '../geo'
+import { watchPosition, type Fix } from '../native'
 
 const REACHED_M = 100 // FR-9.3, the server checks again
 const SEND_EVERY_MS = 15_000
-const REFRESH_MS = 5_000 // shortcut: polling for the place's taps until push (step 7)
+const REFRESH_MS = 5_000 // the place's taps show up by polling; push only tells about new deliveries and changes
 const ON_TRIP = new Set(['trip_started', 'at_warehouse', 'wh_volunteer_reached', 'goods_given', 'goods_received', 'at_shelter',
   'shelter_volunteer_reached', 'awaiting_otp'])
 const BEFORE_GIVEN = new Set(['confirmed', 'trip_started', 'at_warehouse', 'wh_volunteer_reached'])
@@ -88,34 +89,29 @@ function Confirmed(props: { orders: VolunteerOrder[]; error: string; onChange: (
   )
 }
 
-/** DF-2: positions go to the server every 15 s while a trip is on. shortcut: foreground only until step 7. */
-type Fix = { point: Point; accuracy: number }
-
+/** DF-2: positions go to the server every 15 s while a trip is on; on the phone also with the screen off. */
 function useTracking(): { here: Fix | null; problem: string } {
   const [here, setHere] = useState<Fix | null>(null)
-  const supported = 'geolocation' in navigator
-  const [problem, setProblem] = useState(supported ? '' : 'This device has no location. Use I’m here at each stop.')
+  const [problem, setProblem] = useState('')
   const lastSent = useRef(0)
-  useEffect(() => {
-    if (!supported) return
-    const id = navigator.geolocation.watchPosition(
-      (pos) => {
-        const point = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-        setHere({ point, accuracy: pos.coords.accuracy })
-        setProblem('')
-        if (Date.now() - lastSent.current >= SEND_EVERY_MS) {
-          lastSent.current = Date.now()
-          api.postLocation(point, pos.coords.accuracy).catch(() => undefined) // next fix retries
-        }
-      },
-      () => {
-        setHere(null) // an old fix must not pass as current
-        setProblem('We can’t see your location. Use I’m here at each stop.')
-      },
-      { enableHighAccuracy: true, maximumAge: 10_000 },
-    )
-    return () => navigator.geolocation.clearWatch(id)
-  }, [supported])
+  useEffect(
+    () =>
+      watchPosition(
+        (fix) => {
+          setHere(fix)
+          setProblem('')
+          if (Date.now() - lastSent.current >= SEND_EVERY_MS) {
+            lastSent.current = Date.now()
+            api.postLocation(fix.point, fix.accuracy).catch(() => undefined) // next fix retries
+          }
+        },
+        (message) => {
+          setHere(null) // an old fix must not pass as current
+          setProblem(message)
+        },
+      ),
+    [],
+  )
   return { here, problem }
 }
 

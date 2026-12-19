@@ -1,6 +1,7 @@
 // App shell: login or signup, then a home screen chosen by the account's role (FR-2.2).
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, hasSession, signOut, type Me } from './api'
+import { startPush } from './native'
 import { AdminHome } from './screens/AdminHome'
 import { Login, Signup } from './screens/Auth'
 import { ShelterHome } from './screens/ShelterHome'
@@ -15,7 +16,10 @@ export default function App() {
 
   const fetchMe = useCallback(() => {
     api.me().then(
-      (me) => setView({ kind: 'home', me }),
+      (me) => {
+        setView({ kind: 'home', me })
+        startPush().catch(() => undefined) // push is a bonus: screens poll anyway
+      },
       (e: ApiError) => (e.status === 401 ? (signOut(), setView({ kind: 'login' })) : setView({ kind: 'error', message: e.message })),
     )
   }, [])

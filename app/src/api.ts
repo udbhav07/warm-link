@@ -212,6 +212,7 @@ export const api = {
   newPassword: (identifier: string, session: string, newPassword: string) =>
     call<Tokens>('POST', '/login/new-password', { identifier, session, newPassword }, false),
   me: () => call<Me>('GET', '/me'),
+  registerDevice: (token: string) => call<void>('POST', '/me/device', { token, platform: 'android' }),
   setAvailable: (available: boolean) => call<Me>('PATCH', '/me/availability', { available }),
   patchMe: (changes: Partial<Pick<Me, 'name' | 'phone' | 'volunteer' | 'place'>>) => call<Me>('PATCH', '/me', changes),
   listUsers: (role?: Role) => call<{ users: AdminUser[] }>('GET', '/admin/users' + (role ? `?role=${role}` : '')),
