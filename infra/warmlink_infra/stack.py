@@ -70,6 +70,7 @@ class WarmLinkStack(Stack):
         self._accounts(env_name, removal)
         self._inventory(env_name, removal)
         self._allocation(env_name, removal)
+        self._matching(env_name, removal)
 
     def _function(
         self, name: str, handler: str, env_name: str, removal: RemovalPolicy, environment: dict | None = None,
@@ -226,11 +227,15 @@ class WarmLinkStack(Stack):
             },
         )
 
-    def _queue(self, name: str, env_name: str, visibility: Duration) -> sqs.Queue:
-        """Every queue gets a dead-letter queue after 3 failed attempts (plan §2.2)."""
-        dlq = sqs.Queue(self, f"{name}Dlq", queue_name=f"warmlink-{env_name}-{name}-dlq", retention_period=Duration.days(14))
+    def _queue(self, name: str, env_name: str, visibility: Duration, fifo: bool = False) -> sqs.Queue:
+        """Every queue gets a dead-letter queue after 3 failed attempts (plan §2.2). A FIFO queue needs a FIFO DLQ."""
+        suffix = ".fifo" if fifo else ""
+        dlq = sqs.Queue(
+            self, f"{name}Dlq", queue_name=f"warmlink-{env_name}-{name}-dlq{suffix}", retention_period=Duration.days(14),
+            fifo=fifo or None,
+        )
         return sqs.Queue(
-            self, name, queue_name=f"warmlink-{env_name}-{name}", visibility_timeout=visibility,
+            self, name, queue_name=f"warmlink-{env_name}-{name}{suffix}", visibility_timeout=visibility, fifo=fifo or None,
             dead_letter_queue=sqs.DeadLetterQueue(queue=dlq, max_receive_count=3),
         )
 
@@ -239,7 +244,7 @@ class WarmLinkStack(Stack):
         t = self.tables
         instance_timeout = Duration.minutes(5)
         allocation = self._queue("allocation", env_name, visibility=Duration.minutes(30))  # well over the Lambda timeout
-        round1 = self._queue("round1", env_name, visibility=Duration.minutes(5))  # Agent-2 consumes it from step 4
+        round1 = self._round1 = self._queue("round1", env_name, visibility=Duration.minutes(5))
 
         start = self._function(
             "AllocationStart", "warmlink.allocation.run.start_handler", env_name, removal,
@@ -273,3 +278,42 @@ class WarmLinkStack(Stack):
         self._accounts_fn.add_environment("ALLOCATION_START_FUNCTION", start.function_name)
         start.grant_invoke(self._accounts_fn)
         self._routes("AdminAgents", self._accounts_fn, {"/admin/agents/{agent}/run": [apigw.HttpMethod.POST]})
+
+    def _matching(self, env_name: str, removal: RemovalPolicy) -> None:
+        """HLD L14 (Agent-2, Round 1), L5 (volunteer ping endpoints) and L21 (accept processor), plan §2.4."""
+        t, round1 = self.tables, self._round1
+        accepts = self._queue("accepts", env_name, visibility=Duration.minutes(2), fifo=True)
+
+        agent2 = self._function(
+            "Agent2", "warmlink.matching.agent2.handler", env_name, removal,
+            {"ROUND1_QUEUE_URL": round1.queue_url}, timeout=Duration.minutes(1),
+        )
+        for name in ("Users", "TripCounters", "AgentRuns"):
+            t[name].grant_read_data(agent2)
+        for name in ("Orders", "Pings", "Notifications"):
+            t[name].grant_read_write_data(agent2)
+        round1.grant_send_messages(agent2)  # quiet hours: the message is put back with a delay
+        agent2.add_event_source(sources.SqsEventSource(round1, batch_size=1, report_batch_item_failures=True))
+
+        pings = self._function("PingsApi", "warmlink.matching.pings_api.handler", env_name, removal, {"ACCEPTS_QUEUE_URL": accepts.queue_url})
+        for name in ("Users", "Orders"):
+            t[name].grant_read_data(pings)
+        t["Pings"].grant_read_write_data(pings)
+        accepts.grant_send_messages(pings)
+        self._routes(
+            "PingsApi",
+            pings,
+            {
+                "/pings": [apigw.HttpMethod.GET],
+                "/pings/{orderId}/accept": [apigw.HttpMethod.POST],
+                "/pings/{orderId}/status": [apigw.HttpMethod.GET],
+                "/pings/{orderId}/dismiss": [apigw.HttpMethod.POST],
+            },
+        )
+
+        processor = self._function("AcceptProcessor", "warmlink.matching.accept.handler", env_name, removal, timeout=Duration.seconds(30))
+        t["Users"].grant_read_data(processor)
+        for name in ("Orders", "Pings", "TripCounters"):
+            t[name].grant_read_write_data(processor)
+        # One message per call: with FIFO, a failure must stop that order's later accepts, which batch size 1 gives.
+        processor.add_event_source(sources.SqsEventSource(accepts, batch_size=1, report_batch_item_failures=True))
