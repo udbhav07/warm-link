@@ -52,3 +52,42 @@ def test_seed_then_reset_leaves_only_what_was_there(ddb, monkeypatch):
     assert boto3.client("scheduler").list_schedules()["Schedules"] == []
     assert db.table("Config").scan()["Items"] == []
     assert cognito.list_users(UserPoolId=pool)["Users"] == []
+
+
+def _pool(monkeypatch):
+    pool = boto3.client("cognito-idp").create_user_pool(PoolName="p", Schema=[
+        {"Name": "role", "AttributeDataType": "String", "Mutable": True}])["UserPool"]["Id"]
+    monkeypatch.setattr(demo, "_env", lambda: (pool, "warmlink-test-"))
+    return pool
+
+
+def test_a_seed_that_fails_halfway_can_be_reset_and_run_again(ddb, monkeypatch):
+    import pytest
+
+    from warmlink.shared.http import ApiError
+
+    pool = _pool(monkeypatch)
+    taken = demo.SEED["shelters"][0]["phone"]
+    db.table("Users").put_item(Item={"userId": f"phone#{taken}", "ownerId": "a-real-user"})
+    with pytest.raises(ApiError):
+        demo.seed(BASE, "Demo-Pass1")
+    cognito = boto3.client("cognito-idp")
+    # The login whose row failed was undone; the ones before it are cleaned by reset.
+    assert "someone+wl-s1@example.com" not in [u["Username"] for u in cognito.list_users(UserPoolId=pool)["Users"]]
+    demo.reset(BASE)
+    assert cognito.list_users(UserPoolId=pool)["Users"] == []
+    db.table("Users").delete_item(Key={"userId": f"phone#{taken}"})
+    assert demo.seed(BASE, "Demo-Pass1")["logins"] == len(demo._people())
+
+
+def test_reset_refuses_orders_shared_with_real_accounts(ddb, monkeypatch):
+    import pytest
+
+    _pool(monkeypatch)
+    demo.seed(BASE, "Demo-Pass1")
+    w1 = db.table("Users").get_item(Key={"userId": f"email#{demo.demo_email(BASE, 'W1')}"})["Item"]["ownerId"]
+    db.table("Orders").put_item(Item={"orderId": "MIXED-1", "warehouseId": w1, "shelterId": "a-real-shelter", "status": "confirmed"})
+    with pytest.raises(SystemExit, match="MIXED-1"):
+        demo.reset(BASE)
+    assert db.table("Orders").get_item(Key={"orderId": "MIXED-1"}).get("Item")  # nothing deleted
+    assert db.table("Bundles").scan()["Items"]

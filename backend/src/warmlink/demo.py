@@ -61,15 +61,20 @@ def seed(base: str, password: str) -> dict:
             if e.response["Error"]["Code"] == "UsernameExistsException":
                 sys.exit(f"{email} already exists: run `reset` first.")
             raise
-        cognito.admin_set_user_password(UserPoolId=pool, Username=email, Password=password, Permanent=True)
         sub = next(a["Value"] for a in created["User"]["Attributes"] if a["Name"] == "sub")
+        try:
+            cognito.admin_set_user_password(UserPoolId=pool, Username=email, Password=password, Permanent=True)
+            row = {**p, "userId": sub, "email": email, "createdAt": p.get("createdAt") or datetime.now(UTC).isoformat()}
+            create_user(User.model_validate(row))
+        except Exception:
+            cognito.admin_delete_user(UserPoolId=pool, Username=email)  # no login without its row
+            raise
         subs[p["userId"]] = sub
-        row = {**p, "userId": sub, "email": email, "createdAt": p.get("createdAt") or datetime.now(UTC).isoformat()}
-        create_user(User.model_validate(row))
     for b in SEED["bundles"]:
         bundle = Bundle.model_validate({**b, "warehouseId": subs[b["warehouseId"]]})
+        db.table("Config").put_item(Item={"pk": f"bundle#{bundle.bundle_id}", "warehouseId": bundle.warehouse_id},
+                                    ConditionExpression="attribute_not_exists(pk)")  # a real bundle owns this ID
         db.table("Bundles").put_item(Item=db.to_ddb(bundle.to_item()))
-        db.table("Config").put_item(Item={"pk": f"bundle#{bundle.bundle_id}", "warehouseId": bundle.warehouse_id})
     for r in SEED["requests"]:
         request = Request.model_validate({**r, "shelterId": subs[r["shelterId"]]})
         db.table("Requests").put_item(Item=db.to_ddb(request.to_item()))
@@ -105,12 +110,30 @@ def reset(base: str) -> dict:
         row = db.table("Users").get_item(Key={"userId": claim["ownerId"]}).get("Item") if claim else None
         if row:
             users[row["userId"]] = row
-    orders = [o for sub, u in users.items() if u["role"] == "warehouse" for o in _query("Orders", "warehouseId", sub, "byWarehouseStatus")]
-    order_ids = {o["orderId"] for o in orders}
+    index = {"warehouse": ("warehouseId", "byWarehouseStatus"), "shelter": ("shelterId", "byShelterStatus"),
+             "volunteer": ("volunteerId", "byVolunteerStatus")}
+    found = {o["orderId"]: o for sub, u in users.items() if u["role"] in index
+             for o in _query("Orders", index[u["role"]][0], sub, index[u["role"]][1])}
+    mixed = [oid for oid, o in found.items()
+             if any(o.get(k) and o[k] not in users for k in ("warehouseId", "shelterId", "volunteerId"))]
+    if mixed:  # deleting these would strand a real account's stock or request quantities
+        sys.exit(f"Orders shared with non-demo accounts, cancel them first: {', '.join(sorted(mixed))}")
+    orders, order_ids = list(found.values()), set(found)
     for oid in order_ids:
         done["pings"] = done.get("pings", 0) + _delete("Pings", _query("Pings", "orderId", oid), "orderId", "volunteerId")
         done["audit"] = done.get("audit", 0) + _delete("AuditLog", _query("AuditLog", "entityId", oid), "entityId", "ts")
-    runs = {r["runId"] for r in db.table("AgentRuns").scan()["Items"] if order_ids & set(r.get("plannedOrderIds", []))}
+    rows, kwargs = [], {}
+    while True:
+        page = db.table("AgentRuns").scan(**kwargs)
+        rows += page["Items"]
+        if "LastEvaluatedKey" not in page:
+            break
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    planned: dict[str, set] = {}
+    for r in rows:
+        planned.setdefault(r["runId"], set()).update(r.get("plannedOrderIds", []))
+    # shortcut: a run that also planned real orders is kept whole, so its demo order IDs stay listed in it
+    runs = {run for run, ids in planned.items() if ids and ids <= order_ids}
     for run in runs:
         done["runRows"] = done.get("runRows", 0) + _delete("AgentRuns", _query("AgentRuns", "runId", run), "runId", "instance")
     done["orders"] = _delete("Orders", orders, "orderId")
@@ -145,6 +168,13 @@ def reset(base: str) -> dict:
             if e.response["Error"]["Code"] != "UserNotFoundException":
                 raise
         done["logins"] = done.get("logins", 0) + 1
+    for p in _people():  # logins a failed seed left without a row
+        try:
+            cognito.admin_delete_user(UserPoolId=pool, Username=demo_email(base, p["userId"]))
+            done["strayLogins"] = done.get("strayLogins", 0) + 1
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "UserNotFoundException":
+                raise
     return done
 
 

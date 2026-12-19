@@ -43,10 +43,11 @@ Three screens: a laptop browser (`cd app && npm run dev`) for the warehouse and 
 3. **Ping** (phone, `v02`): a push arrives; **Deliveries near you** shows weight and distances, but no addresses yet.
    Tap **Accept**: "Waiting for confirmation", then confirmed. The warehouse is told who will collect.
 4. **Trip**: **My orders** → tick the Begumpet delivery → **Start trip**. The address and phone now show.
-5. **Warehouse**: tap **Reached warehouse** on the phone. Away from the real address the GPS check fails, so tap
-   **I'm here** (marked "GPS unverified"). In the browser (`w1`): **Volunteer reached**, then **Goods given**. On the
+5. **Warehouse**: on the phone, **Reached warehouse** shows only within 100 m of the real address; away from it the
+   phone shows **I'm here** instead, so tap that. The warehouse screen then says "GPS couldn't place them: check in
+   person before confirming". In the browser (`w1`): **Volunteer reached**, then **Goods given**. On the
    phone: **Goods received**.
-6. **Shelter**: phone **Reached shelter** (or I'm here); browser (`s1`) **Volunteer reached**; phone **Goods
+6. **Shelter**: phone **I'm here** (or **Reached shelter** within 100 m); browser (`s1`) **Volunteer reached**; phone **Goods
    delivered**. The shelter screen shows a 6-digit code; type it on the phone. The delivery is complete and the
    stock shows as delivered.
 7. **What else happens by itself** (talk track): nobody accepts → the order moves to wider rounds, then back into
