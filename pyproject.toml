@@ -11,7 +11,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8",
-    "moto[dynamodb,sqs,events,scheduler]>=5",
+    "moto[cognitoidp,dynamodb,sqs,events,scheduler]>=5",
     "boto3>=1.35",
 ]
 infra = [

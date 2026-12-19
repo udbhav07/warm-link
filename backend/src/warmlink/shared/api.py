@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from warmlink.shared.enums import AcceptStatus, OrderStatus, Role
+from warmlink.shared.enums import AcceptStatus, OrderStatus, Role, UserStatus
 from warmlink.shared.models import (
     BundleId,
     Contract,
@@ -237,6 +237,16 @@ class CreateAccountRequest(Contract):
     state: str | None = None
     district: str | None = None
     place: PlaceProfile | None = None
+
+
+class AdminUserView(MeView):
+    status: UserStatus
+    state: str | None = None
+    district: str | None = None
+
+
+class AdminUserList(Contract):
+    users: list[AdminUserView]
 
 
 class RunAgentRequest(Contract):

@@ -17,6 +17,7 @@ google-services.json
 
 # CDK
 cdk.out/
+infra/.build/
 
 # Node / web app
 node_modules/
@@ -28,3 +29,4 @@ app/ios/App/Pods/
 .gstack/
 graphify-out/
 .DS_Store
+app/cdk-outputs.json

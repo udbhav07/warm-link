@@ -111,14 +111,20 @@ class User(Contract):
 
     @model_validator(mode="after")
     def _profile_matches_role(self) -> Self:
-        if (self.role == Role.VOLUNTEER) != (self.volunteer is not None):
-            raise ValueError("volunteer profile is required for volunteers and only for them")
+        # A volunteer row exists from email confirmation; the profile follows with PATCH /me (CONTRACTS.md choice 1).
+        if self.volunteer is not None and self.role != Role.VOLUNTEER:
+            raise ValueError("volunteer profile is only for volunteers")
         is_place = self.role in (Role.WAREHOUSE, Role.SHELTER)
         if is_place != (self.place is not None):
             raise ValueError("place profile is required for warehouses and shelters and only for them")
         if is_place and not (self.state and self.district):
             raise ValueError("warehouses and shelters need state and district")
         return self
+
+    @property
+    def profile_complete(self) -> bool:
+        """Agents and pings skip volunteers who have not saved their §3.1 fields yet."""
+        return self.role != Role.VOLUNTEER or self.volunteer is not None
 
 
 # ---------------------------------------------------------------- Bundles

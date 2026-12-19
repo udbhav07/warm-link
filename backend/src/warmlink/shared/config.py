@@ -5,6 +5,10 @@
 from dataclasses import dataclass
 
 
+# FR-2.3: this verified email becomes Admin on signup and can never be deactivated or lose the role.
+ROOT_ADMIN_EMAIL = "udbhavsai.k@gmail.com"
+
+
 @dataclass(frozen=True)
 class RoundRule:
     """One matching round (REQUIREMENTS §8.1, FR-8.2a, FR-8.2b). Bands are stay location -> warehouse, in km."""
