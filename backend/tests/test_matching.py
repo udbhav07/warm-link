@@ -158,6 +158,8 @@ def test_first_accept_wins_and_the_second_loses(run_id, monkeypatch):
     assert got.volunteer_id == p1.volunteer_id and got.status == "confirmed" and got.deadline is not None
     counter = db.table("TripCounters").get_item(Key={"volunteerId": p1.volunteer_id, "date": "2026-12-21"})["Item"]
     assert counter["confirmedTrips"] == 1
+    notes = db.table("Notifications").query(KeyConditionExpression="userId = :u", ExpressionAttributeValues={":u": o.warehouse_id})["Items"]
+    assert [n["type"] for n in notes] == ["volunteer_confirmed"]  # FR-4.8
 
 
 def test_a_retried_accept_from_the_winner_is_confirmed_again(run_id, monkeypatch):

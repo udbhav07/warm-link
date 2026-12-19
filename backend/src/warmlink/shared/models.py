@@ -239,8 +239,10 @@ class Order(Contract):
     round: int | None = Field(default=1, ge=1, le=4)
     round_started_at: datetime | None = None  # set once when the round's pings go out (Agent-2/3 claim it)
     volunteer_id: str | None = None
+    trip_id: str | None = None  # set by Start trip; orders grouped into one trip share it (FR-3.4b)
     accepted_at: datetime | None = None
     deadline: datetime | None = None  # FR-3.8, set on accept
+    completed_at: datetime | None = None  # correct OTP (DF-11); history is sorted by it
     otp_hash: str | None = None  # only a hash, never the code (FR-5.7)
     otp_expires_at: datetime | None = None
     otp_attempts: int = Field(default=0, ge=0)

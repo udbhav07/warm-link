@@ -140,17 +140,60 @@ class Party(Contract):
     phone: Phone
 
 
+class BundleQty(Contract):
+    bundle_id: BundleId
+    qty: int
+
+
 class VolunteerOrderView(Contract):
+    """An explicit field list: never the stored row, so OTP fields can't leak to the volunteer (FR-5.7)."""
+
     order_id: str
     status: OrderStatus
     weight_kg: float
     piece_count: int
-    bundle_ids: list[BundleId]
+    bundles: list[BundleQty]
     warehouse_area: str
     shelter_area: str
+    trip_id: str | None = None
     deadline: datetime | None = None
+    code_tries_left: int | None = None
     warehouse: Party | None = None  # set only once confirmed
     shelter: Party | None = None
+
+
+class VolunteerOrderList(Contract):
+    orders: list[VolunteerOrderView]
+
+
+class Contact(Contract):
+    name: str
+    phone: Phone
+
+
+class PlaceOrderView(Contract):
+    """What a warehouse or shelter sees of one of its own deliveries (FR-4.9, FR-5.5)."""
+
+    order_id: str
+    status: OrderStatus
+    weight_kg: float
+    bundles: list[BundleQty]
+    type_preferences: list[TypePreference] = []
+    deadline: datetime | None = None
+    volunteer: Contact | None = None  # once confirmed
+    warehouse: Party | None = None  # for the shelter
+    shelter: Party | None = None  # for the warehouse
+    gps_unverified: bool = False  # the volunteer used I'm here at this place (DF-3, DF-7)
+    created_at: datetime
+
+
+class PlaceOrderList(Contract):
+    orders: list[PlaceOrderView]
+
+
+class PositionView(Contract):
+    point: Point
+    ts: datetime
 
 
 class StartTripRequest(Contract):

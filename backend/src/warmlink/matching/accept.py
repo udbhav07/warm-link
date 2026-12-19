@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from botocore.exceptions import ClientError
 
+from warmlink.delivery.orders import notify
 from warmlink.matching.rules import fit, ist_date, pickup_deadline, rule
 from warmlink.shared import db
 from warmlink.shared.enums import AcceptStatus, OrderStatus, UserStatus
@@ -107,6 +108,7 @@ def process(order_id: str, volunteer_id: str, ping_id: str, now: datetime | None
             raise  # throttling or a conflict: SQS retries, the FIFO group keeps the order
         return lose("taken" if reasons[0] == "ConditionalCheckFailed" else "trip_limit")
     log.info(json.dumps({"event": "accept_won", "orderId": order_id, "volunteerId": volunteer_id, "round": ping.round}))
+    notify(order.warehouse_id, "volunteer_confirmed", f"{me.name} will collect delivery {order_id}.", order_id, now)  # FR-4.8
     return AcceptStatus.WON
 
 
