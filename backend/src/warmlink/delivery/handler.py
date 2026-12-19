@@ -106,7 +106,8 @@ def start_trip(me: User, order_ids: list[str], at: datetime) -> list[Order]:
         if any(km(a, b) > GROUP_KM for a, b in itertools.combinations(points.values(), 2)):
             place = "warehouses" if side == "warehouse_id" else "shelters"
             raise ApiError(409, "too_far_apart", f"These orders' {place} are more than {GROUP_KM} km apart.")
-    if sum(o.weight_kg for o in group) > me.volunteer.carry_capacity_kg:
+    # Plain capacity applies to groups only (§8): one order may carry a round's weight allowance it was matched on.
+    if len(group) > 1 and sum(o.weight_kg for o in group) > me.volunteer.carry_capacity_kg:
         raise ApiError(409, "too_heavy", f"Together these weigh more than your {me.volunteer.carry_capacity_kg:g} kg.")
     trip_id = "T" + at.strftime("%Y%m%d%H%M%S") + secrets.token_hex(2)
     # All orders start together or none do: one transaction, each from Confirmed.
@@ -151,7 +152,7 @@ def volunteer_routes(event: dict, me: User, route: str, at: datetime) -> dict:
         body = parse(event, api.LocationUpdate)
         if not any(o.status in ON_TRIP for o in _query("byVolunteerStatus", "volunteerId", me.user_id)):
             raise ApiError(409, "no_trip", "Tracking runs only during a trip.")  # FR-9.2
-        location.record(me.user_id, body.point, body.accuracy_m, body.ts)
+        location.record(me.user_id, body.point, body.accuracy_m, at)  # server time: a phone's clock can't fake freshness
         return respond(204)
     o = _mine(_order_id(event), me)
     if route == "POST /orders/{orderId}/reached-warehouse":
@@ -208,9 +209,7 @@ def place_routes(event: dict, me: User, route: str, at: datetime) -> dict:
     elif route == "POST /orders/{orderId}/goods-given" and me.role == Role.WAREHOUSE:
         orders.advance(o, S.GOODS_GIVEN, Actor.WAREHOUSE, also=orders.move_stock(o, "reservedCount", "handedOverCount"))
     elif route in ("GET /orders/{orderId}/otp", "POST /orders/{orderId}/otp/regenerate") and me.role == Role.SHELTER:
-        if route.startswith("GET") and o.otp_hash and o.otp_expires_at and o.otp_expires_at > at:
-            raise ApiError(409, "code_shown", "The code was already shown. Tap New code if you lost it.")
-        code, expires = orders.issue_otp(o, at)
+        code, expires = orders.issue_otp(o, at, first_only=route.startswith("GET"))
         return respond(200, api.OtpView(code=code, expires_at=expires))
     else:
         raise ApiError(404, "not_found", "No such route.")

@@ -315,3 +315,29 @@ def test_a_right_guess_racing_a_wrong_one_cant_skip_the_count(world, mine):
     with pytest.raises(delivery.ApiError):
         delivery.check_otp(seen, code, AT)  # its read is stale: one guess per counted attempt
     assert order(o.order_id).status == "awaiting_otp" and order(o.order_id).otp_attempts == 1
+
+
+def test_one_order_matched_on_a_weight_allowance_can_still_start(world, mine):
+    o, vid = mine
+    db.table("Users").update_item(Key={"userId": vid}, UpdateExpression="SET volunteer.carryCapacityKg = :c",
+                                  ExpressionAttributeValues={":c": max(1, int(o.weight_kg) - 1)})  # under the order
+    assert call("POST /trips", vid, body={"orderIds": [o.order_id]})["status"] == 200
+
+
+def test_two_plain_code_views_issue_only_one_code(world, mine):
+    o, vid = mine
+    walk_to_shelter(world, o, vid)
+    stale = order(o.order_id)  # both screens loaded before either issued
+    code, _ = delivery.issue_otp(stale, AT, first_only=True)
+    with pytest.raises(delivery.ApiError) as e:
+        delivery.issue_otp(stale, AT, first_only=True)
+    assert e.value.code == "code_shown"
+    assert call("POST /orders/{orderId}/otp", vid, o.order_id, {"code": code})["body"]["status"] == "completed"
+
+
+def test_position_time_is_the_servers(world, mine):
+    o, vid = mine
+    call("POST /trips", vid, body={"orderIds": [o.order_id]})
+    future = (AT + timedelta(hours=5)).isoformat()
+    call("POST /location", vid, body={"point": {"lat": 17.4, "lng": 78.4}, "accuracyM": 5, "ts": future})
+    assert world.positions[vid]["SampleTime"] == AT

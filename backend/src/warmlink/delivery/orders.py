@@ -142,8 +142,10 @@ def _otp_hash(order_id: str, code: str) -> str:
     return hmac.new(order_id.encode(), code.encode(), hashlib.sha256).hexdigest()
 
 
-def issue_otp(order: Order, at: datetime) -> tuple[str, datetime]:
-    """A fresh code; only its hash is stored. The attempt count is kept (regenerate doesn't reset it)."""
+def issue_otp(order: Order, at: datetime, *, first_only: bool = False) -> tuple[str, datetime]:
+    """A fresh code; only its hash is stored. The attempt count is kept (regenerate doesn't reset it).
+    first_only (the shelter's plain view): only when no live code exists, checked in the write so two screens
+    can't each issue one and leave the other showing a dead code."""
     if order.status != S.AWAITING_OTP:
         raise ApiError(409, "not_ready", "The code is shown once the volunteer taps Goods delivered.")
     code = f"{secrets.randbelow(10**6):06d}"
@@ -151,14 +153,18 @@ def issue_otp(order: Order, at: datetime) -> tuple[str, datetime]:
     try:
         db.table("Orders").update_item(
             Key={"orderId": order.order_id},
-            UpdateExpression="SET otpHash = :h, otpExpiresAt = :e", ConditionExpression="#s = :awaiting",
+            UpdateExpression="SET otpHash = :h, otpExpiresAt = :e",
+            ConditionExpression="#s = :awaiting" + (" AND (attribute_not_exists(otpHash) OR otpExpiresAt <= :now)" if first_only else ""),
             ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues={":h": _otp_hash(order.order_id, code), ":e": expires.isoformat(), ":awaiting": S.AWAITING_OTP.value},
+            ExpressionAttributeValues={":h": _otp_hash(order.order_id, code), ":e": expires.isoformat(), ":awaiting": S.AWAITING_OTP.value,
+                                       **({":now": at.isoformat()} if first_only else {})},
         )
     except ClientError as e:
-        if _cancelled(e):
-            raise _changed() from None
-        raise
+        if not _cancelled(e):
+            raise
+        if first_only and load(order.order_id).status == S.AWAITING_OTP:
+            raise ApiError(409, "code_shown", "The code was already shown. Tap New code if you lost it.") from None
+        raise _changed() from None
     return code, expires
 
 
