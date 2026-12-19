@@ -78,13 +78,13 @@ Rejected options:
 - Email code at signup is mandatory, using Cognito's built-in verification. Cognito's default sender is enough for the demo, and it switches to SES after SES production access is granted.
 - Pickup deadline: 30 min before the next scheduled run (4:30 PM or 4:30 AM). After that, the order goes back to inventory. In practice, 5 PM orders are picked up in the evening unless the warehouse is open overnight (opening hours are v2).
 - Q7: a conditional write, plus the ping ID as an idempotency key.
-- Every tunable value lives in SSM Parameter Store, including the Bedrock model and region, which are chosen later on cost.
+- Every tunable value lives in SSM Parameter Store, including the Bedrock models and region (decided: Requirements Q9).
 
 ## Recommended Approach
 Approach C with delivery islands, plus the FR-7.6 cold snap, as written in REQUIREMENTS §7 and IMPLEMENTATION-PLAN §2.1a–2.1b.
 
 ## Open Questions
-- Which Bedrock model and region to use: decided later on cost. They're configuration, so no code changes.
+- Bedrock models and region: decided 2026-12-19 (Requirements Q9).
 - How to tune the priority and cost weights (3, 1, 2, 3) on seed data.
 
 ## Success Criteria

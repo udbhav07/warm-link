@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+credentials.json
+google-services.json
+*-firebase-adminsdk-*.json
+.claude/settings.local.json
+
+# CDK
+cdk.out/
+
+# Node / web app
+node_modules/
+dist/
+app/android/app/build/
+app/ios/App/Pods/
+
+# Tools
+.gstack/
+graphify-out/
+.DS_Store

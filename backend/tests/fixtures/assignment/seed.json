@@ -1,0 +1,1045 @@
+{
+ "city": "Hyderabad",
+ "runAt": "2026-12-21T05:00:00+05:30",
+ "warehouses": [
+  {
+   "userId": "W1",
+   "role": "warehouse",
+   "name": "Manager W1",
+   "phone": "+919800000001",
+   "email": "w1@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Secunderabad Relief Store",
+    "address": "Secunderabad, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.4399,
+     "lng": 78.4983
+    }
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "W2",
+   "role": "warehouse",
+   "name": "Manager W2",
+   "phone": "+919800000002",
+   "email": "w2@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Mehdipatnam Depot",
+    "address": "Mehdipatnam, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.395,
+     "lng": 78.44
+    }
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "W3",
+   "role": "warehouse",
+   "name": "Manager W3",
+   "phone": "+919800000003",
+   "email": "w3@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Gachibowli Collection Point",
+    "address": "Gachibowli, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.4401,
+     "lng": 78.3489
+    }
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  }
+ ],
+ "shelters": [
+  {
+   "userId": "S1",
+   "role": "shelter",
+   "name": "Contact S1",
+   "phone": "+919800000011",
+   "email": "s1@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Begumpet Night Shelter",
+    "address": "Begumpet, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.4447,
+     "lng": 78.4664
+    },
+    "peopleHoused": 40
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "S2",
+   "role": "shelter",
+   "name": "Contact S2",
+   "phone": "+919800000012",
+   "email": "s2@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Malakpet Community Hall",
+    "address": "Malakpet, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.376,
+     "lng": 78.5
+    },
+    "peopleHoused": 60
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "S3",
+   "role": "shelter",
+   "name": "Contact S3",
+   "phone": "+919800000013",
+   "email": "s3@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Tolichowki Shelter",
+    "address": "Tolichowki, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.398,
+     "lng": 78.412
+    },
+    "peopleHoused": 35
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "S4",
+   "role": "shelter",
+   "name": "Contact S4",
+   "phone": "+919800000014",
+   "email": "s4@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Kondapur Shelter",
+    "address": "Kondapur, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.46,
+     "lng": 78.36
+    },
+    "peopleHoused": 25
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "S5",
+   "role": "shelter",
+   "name": "Contact S5",
+   "phone": "+919800000015",
+   "email": "s5@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Uppal Shelter",
+    "address": "Uppal, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.4058,
+     "lng": 78.5591
+    },
+    "peopleHoused": 30
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "S6",
+   "role": "shelter",
+   "name": "Contact S6",
+   "phone": "+919800000016",
+   "email": "s6@example.org",
+   "state": "Telangana",
+   "district": "Hyderabad",
+   "place": {
+    "orgName": "Patancheru Shelter",
+    "address": "Patancheru, Hyderabad, Telangana",
+    "point": {
+     "lat": 17.533,
+     "lng": 78.264
+    },
+    "peopleHoused": 20
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  }
+ ],
+ "volunteers": [
+  {
+   "userId": "V01",
+   "role": "volunteer",
+   "name": "Ananya",
+   "phone": "+919700000001",
+   "email": "ananya@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4375,
+       "lng": 78.4483
+      }
+     }
+    ],
+    "carryCapacityKg": 10,
+    "maxTripKm": 8,
+    "maxStayToWarehouseKm": 6,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V02",
+   "role": "volunteer",
+   "name": "Rahul",
+   "phone": "+919700000002",
+   "email": "rahul@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4447,
+       "lng": 78.4664
+      }
+     }
+    ],
+    "carryCapacityKg": 15,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 8,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V03",
+   "role": "volunteer",
+   "name": "Sneha",
+   "phone": "+919700000003",
+   "email": "sneha@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4399,
+       "lng": 78.4983
+      }
+     }
+    ],
+    "carryCapacityKg": 8,
+    "maxTripKm": 6,
+    "maxStayToWarehouseKm": 5,
+    "tripsPerDay": 1,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V04",
+   "role": "volunteer",
+   "name": "Arjun",
+   "phone": "+919700000004",
+   "email": "arjun@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4281,
+       "lng": 78.535
+      }
+     }
+    ],
+    "carryCapacityKg": 20,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 10,
+    "tripsPerDay": 3,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V05",
+   "role": "volunteer",
+   "name": "Priya",
+   "phone": "+919700000005",
+   "email": "priya@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4183,
+       "lng": 78.5434
+      }
+     }
+    ],
+    "carryCapacityKg": 6,
+    "maxTripKm": 5,
+    "maxStayToWarehouseKm": 4,
+    "tripsPerDay": 1,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V06",
+   "role": "volunteer",
+   "name": "Kiran",
+   "phone": "+919700000006",
+   "email": "kiran@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4058,
+       "lng": 78.5591
+      }
+     }
+    ],
+    "carryCapacityKg": 12,
+    "maxTripKm": 9,
+    "maxStayToWarehouseKm": 8,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V07",
+   "role": "volunteer",
+   "name": "Meera",
+   "phone": "+919700000007",
+   "email": "meera@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.3687,
+       "lng": 78.5247
+      }
+     }
+    ],
+    "carryCapacityKg": 10,
+    "maxTripKm": 8,
+    "maxStayToWarehouseKm": 7,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V08",
+   "role": "volunteer",
+   "name": "Farhan",
+   "phone": "+919700000008",
+   "email": "farhan@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.376,
+       "lng": 78.5
+      }
+     }
+    ],
+    "carryCapacityKg": 18,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 9,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V09",
+   "role": "volunteer",
+   "name": "Divya",
+   "phone": "+919700000009",
+   "email": "divya@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.3616,
+       "lng": 78.4747
+      }
+     }
+    ],
+    "carryCapacityKg": 5,
+    "maxTripKm": 4,
+    "maxStayToWarehouseKm": 4,
+    "tripsPerDay": 1,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V10",
+   "role": "volunteer",
+   "name": "Vikram",
+   "phone": "+919700000010",
+   "email": "vikram@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.395,
+       "lng": 78.44
+      }
+     }
+    ],
+    "carryCapacityKg": 25,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 10,
+    "tripsPerDay": 3,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V11",
+   "role": "volunteer",
+   "name": "Sana",
+   "phone": "+919700000011",
+   "email": "sana@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.398,
+       "lng": 78.412
+      }
+     }
+    ],
+    "carryCapacityKg": 10,
+    "maxTripKm": 7,
+    "maxStayToWarehouseKm": 6,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V12",
+   "role": "volunteer",
+   "name": "Rohit",
+   "phone": "+919700000012",
+   "email": "rohit@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4126,
+       "lng": 78.4482
+      }
+     }
+    ],
+    "carryCapacityKg": 14,
+    "maxTripKm": 9,
+    "maxStayToWarehouseKm": 8,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V13",
+   "role": "volunteer",
+   "name": "Lakshmi",
+   "phone": "+919700000013",
+   "email": "lakshmi@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4325,
+       "lng": 78.4071
+      }
+     }
+    ],
+    "carryCapacityKg": 8,
+    "maxTripKm": 6,
+    "maxStayToWarehouseKm": 6,
+    "tripsPerDay": 1,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V14",
+   "role": "volunteer",
+   "name": "Nikhil",
+   "phone": "+919700000014",
+   "email": "nikhil@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4483,
+       "lng": 78.3915
+      }
+     }
+    ],
+    "carryCapacityKg": 16,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 8,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V15",
+   "role": "volunteer",
+   "name": "Aisha",
+   "phone": "+919700000015",
+   "email": "aisha@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4401,
+       "lng": 78.3489
+      }
+     }
+    ],
+    "carryCapacityKg": 12,
+    "maxTripKm": 8,
+    "maxStayToWarehouseKm": 6,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V16",
+   "role": "volunteer",
+   "name": "Suresh",
+   "phone": "+919700000016",
+   "email": "suresh@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.46,
+       "lng": 78.36
+      }
+     }
+    ],
+    "carryCapacityKg": 20,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 9,
+    "tripsPerDay": 3,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V17",
+   "role": "volunteer",
+   "name": "Pooja",
+   "phone": "+919700000017",
+   "email": "pooja@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4849,
+       "lng": 78.4138
+      }
+     }
+    ],
+    "carryCapacityKg": 9,
+    "maxTripKm": 8,
+    "maxStayToWarehouseKm": 7,
+    "tripsPerDay": 1,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V18",
+   "role": "volunteer",
+   "name": "Harsha",
+   "phone": "+919700000018",
+   "email": "harsha@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4969,
+       "lng": 78.3548
+      }
+     }
+    ],
+    "carryCapacityKg": 15,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 10,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V19",
+   "role": "volunteer",
+   "name": "Kavya",
+   "phone": "+919700000019",
+   "email": "kavya@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.3457,
+       "lng": 78.5522
+      }
+     }
+    ],
+    "carryCapacityKg": 7,
+    "maxTripKm": 6,
+    "maxStayToWarehouseKm": 6,
+    "tripsPerDay": 1,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V20",
+   "role": "volunteer",
+   "name": "Imran",
+   "phone": "+919700000020",
+   "email": "imran@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.37,
+       "lng": 78.43
+      }
+     }
+    ],
+    "carryCapacityKg": 11,
+    "maxTripKm": 8,
+    "maxStayToWarehouseKm": 7,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V21",
+   "role": "volunteer",
+   "name": "Deepa",
+   "phone": "+919700000021",
+   "email": "deepa@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4375,
+       "lng": 78.4483
+      }
+     },
+     {
+      "label": "Office",
+      "point": {
+       "lat": 17.4401,
+       "lng": 78.3489
+      }
+     }
+    ],
+    "carryCapacityKg": 10,
+    "maxTripKm": 9,
+    "maxStayToWarehouseKm": 5,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V22",
+   "role": "volunteer",
+   "name": "Tarun",
+   "phone": "+919700000022",
+   "email": "tarun@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.4399,
+       "lng": 78.4983
+      }
+     },
+     {
+      "label": "Office",
+      "point": {
+       "lat": 17.4058,
+       "lng": 78.5591
+      }
+     }
+    ],
+    "carryCapacityKg": 13,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 7,
+    "tripsPerDay": 2,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V23",
+   "role": "volunteer",
+   "name": "Bhavana",
+   "phone": "+919700000023",
+   "email": "bhavana@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.376,
+       "lng": 78.5
+      }
+     }
+    ],
+    "carryCapacityKg": 9,
+    "maxTripKm": 7,
+    "maxStayToWarehouseKm": 6,
+    "tripsPerDay": 1,
+    "available": false
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V24",
+   "role": "volunteer",
+   "name": "Sai",
+   "phone": "+919700000024",
+   "email": "sai@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.395,
+       "lng": 78.44
+      }
+     }
+    ],
+    "carryCapacityKg": 17,
+    "maxTripKm": 10,
+    "maxStayToWarehouseKm": 9,
+    "tripsPerDay": 2,
+    "available": false
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  },
+  {
+   "userId": "V25",
+   "role": "volunteer",
+   "name": "Ravi",
+   "phone": "+919700000025",
+   "email": "ravi@example.org",
+   "volunteer": {
+    "stayLocations": [
+     {
+      "label": "Home",
+      "point": {
+       "lat": 17.46,
+       "lng": 78.36
+      }
+     },
+     {
+      "label": "Office",
+      "point": {
+       "lat": 17.4483,
+       "lng": 78.3915
+      }
+     }
+    ],
+    "carryCapacityKg": 6,
+    "maxTripKm": 5,
+    "maxStayToWarehouseKm": 4,
+    "tripsPerDay": 1,
+    "available": true
+   },
+   "createdAt": "2026-12-01T10:00:00+05:30"
+  }
+ ],
+ "bundles": [
+  {
+   "warehouseId": "W1",
+   "bundleId": "A2B3C4",
+   "category": "sweaters",
+   "size": "adult_m",
+   "count": 4,
+   "availableCount": 4,
+   "pieceWeightKg": 0.6,
+   "createdAt": "2026-12-15T10:00:00+05:30",
+   "type": "Woollen"
+  },
+  {
+   "warehouseId": "W1",
+   "bundleId": "D5E6F7",
+   "category": "blankets",
+   "size": "single",
+   "count": 3,
+   "availableCount": 3,
+   "pieceWeightKg": 1.8,
+   "createdAt": "2026-12-15T10:00:00+05:30"
+  },
+  {
+   "warehouseId": "W1",
+   "bundleId": "G8H9JK",
+   "category": "shirts",
+   "size": "adult_l",
+   "count": 6,
+   "availableCount": 6,
+   "pieceWeightKg": 0.25,
+   "createdAt": "2026-12-15T10:00:00+05:30",
+   "type": "T-shirt"
+  },
+  {
+   "warehouseId": "W2",
+   "bundleId": "M2N3P4",
+   "category": "blankets",
+   "size": "single",
+   "count": 4,
+   "availableCount": 4,
+   "pieceWeightKg": 1.8,
+   "createdAt": "2026-12-15T10:00:00+05:30"
+  },
+  {
+   "warehouseId": "W2",
+   "bundleId": "Q5R6S7",
+   "category": "sweaters",
+   "size": "adult_m",
+   "count": 2,
+   "availableCount": 2,
+   "pieceWeightKg": 0.6,
+   "createdAt": "2026-12-15T10:00:00+05:30"
+  },
+  {
+   "warehouseId": "W2",
+   "bundleId": "T8U9VW",
+   "category": "bedsheets",
+   "size": "double",
+   "count": 5,
+   "availableCount": 5,
+   "pieceWeightKg": 0.9,
+   "createdAt": "2026-12-15T10:00:00+05:30"
+  },
+  {
+   "warehouseId": "W3",
+   "bundleId": "X2Y3Z4",
+   "category": "shirts",
+   "size": "adult_l",
+   "count": 5,
+   "availableCount": 5,
+   "pieceWeightKg": 0.3,
+   "createdAt": "2026-12-15T10:00:00+05:30"
+  },
+  {
+   "warehouseId": "W3",
+   "bundleId": "AB2CD3",
+   "category": "shirts",
+   "size": "adult_l",
+   "count": 3,
+   "availableCount": 3,
+   "pieceWeightKg": 0.3,
+   "createdAt": "2026-12-15T10:00:00+05:30"
+  },
+  {
+   "warehouseId": "W3",
+   "bundleId": "EF4GH5",
+   "category": "blankets",
+   "size": "single",
+   "count": 2,
+   "availableCount": 2,
+   "pieceWeightKg": 1.8,
+   "createdAt": "2026-12-15T10:00:00+05:30"
+  },
+  {
+   "warehouseId": "W3",
+   "bundleId": "JK6MN7",
+   "category": "sweaters",
+   "size": "adult_m",
+   "count": 3,
+   "availableCount": 3,
+   "pieceWeightKg": 0.6,
+   "createdAt": "2026-12-15T10:00:00+05:30"
+  }
+ ],
+ "requests": [
+  {
+   "shelterId": "S1",
+   "requestId": "R-S1-1",
+   "createdAt": "2026-12-19T05:00:00+05:30",
+   "instructions": "Two elderly residents are sick from the cold, so the 4 sweaters are urgent. Blankets also needed.",
+   "lines": [
+    {
+     "lineNo": 1,
+     "category": "sweaters",
+     "size": "adult_m",
+     "qty": 4,
+     "openQty": 4,
+     "urgency": 5
+    },
+    {
+     "lineNo": 2,
+     "category": "blankets",
+     "size": "single",
+     "qty": 3,
+     "openQty": 3,
+     "urgency": 3
+    }
+   ]
+  },
+  {
+   "shelterId": "S2",
+   "requestId": "R-S2-1",
+   "createdAt": "2026-12-16T05:00:00+05:30",
+   "instructions": "Many families sleeping on the floor; blankets needed soon. Bedsheets can wait.",
+   "lines": [
+    {
+     "lineNo": 1,
+     "category": "blankets",
+     "size": "single",
+     "qty": 5,
+     "openQty": 5,
+     "urgency": 4
+    },
+    {
+     "lineNo": 2,
+     "category": "bedsheets",
+     "size": "double",
+     "qty": 3,
+     "openQty": 3,
+     "urgency": 2
+    }
+   ]
+  },
+  {
+   "shelterId": "S3",
+   "requestId": "R-S3-1",
+   "createdAt": "2026-12-21T04:00:00+05:30",
+   "instructions": "10 shirts, if possible 5 of them T-shirts. 2 sweaters for night shifts.",
+   "lines": [
+    {
+     "lineNo": 1,
+     "category": "shirts",
+     "size": "adult_l",
+     "qty": 10,
+     "openQty": 10,
+     "urgency": 2,
+     "typePreference": {
+      "type": "T-shirt",
+      "qty": 5
+     }
+    },
+    {
+     "lineNo": 2,
+     "category": "sweaters",
+     "size": "adult_m",
+     "qty": 2,
+     "openQty": 2,
+     "urgency": 3
+    }
+   ]
+  },
+  {
+   "shelterId": "S4",
+   "requestId": "R-S4-1",
+   "createdAt": "2026-12-12T05:00:00+05:30",
+   "instructions": "Blankets for new arrivals. Shirts are not urgent.",
+   "lines": [
+    {
+     "lineNo": 1,
+     "category": "blankets",
+     "size": "single",
+     "qty": 4,
+     "openQty": 4,
+     "urgency": 3
+    },
+    {
+     "lineNo": 2,
+     "category": "shirts",
+     "size": "adult_l",
+     "qty": 4,
+     "openQty": 4,
+     "urgency": 1
+    }
+   ]
+  },
+  {
+   "shelterId": "S5",
+   "requestId": "R-S5-1",
+   "createdAt": "2026-12-20T05:00:00+05:30",
+   "instructions": "A newborn and her mother arrived last night and need blankets immediately. Sweaters for children.",
+   "lines": [
+    {
+     "lineNo": 1,
+     "category": "sweaters",
+     "size": "adult_m",
+     "qty": 3,
+     "openQty": 3,
+     "urgency": 4
+    },
+    {
+     "lineNo": 2,
+     "category": "blankets",
+     "size": "single",
+     "qty": 2,
+     "openQty": 2,
+     "urgency": 5
+    }
+   ]
+  },
+  {
+   "shelterId": "S6",
+   "requestId": "R-S6-1",
+   "createdAt": "2026-12-18T05:00:00+05:30",
+   "instructions": "Blankets urgently needed, nights are very cold here.",
+   "lines": [
+    {
+     "lineNo": 1,
+     "category": "blankets",
+     "size": "single",
+     "qty": 3,
+     "openQty": 3,
+     "urgency": 5
+    }
+   ]
+  }
+ ]
+}

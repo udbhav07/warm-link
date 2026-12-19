@@ -1,0 +1,264 @@
+{
+ "islands": [
+  [
+   "S1",
+   "S2",
+   "S3",
+   "S4",
+   "S5",
+   "W1",
+   "W2",
+   "W3"
+  ]
+ ],
+ "leftOut": [
+  "S6"
+ ],
+ "rank": [
+  {
+   "shelterId": "S1",
+   "requestId": "R-S1-1",
+   "lineNo": 1,
+   "warehouseId": "W1",
+   "category": "sweaters",
+   "size": "adult_m",
+   "type": "Woollen",
+   "qty": 4
+  },
+  {
+   "shelterId": "S2",
+   "requestId": "R-S2-1",
+   "lineNo": 1,
+   "warehouseId": "W1",
+   "category": "blankets",
+   "size": "single",
+   "type": null,
+   "qty": 1
+  },
+  {
+   "shelterId": "S2",
+   "requestId": "R-S2-1",
+   "lineNo": 1,
+   "warehouseId": "W2",
+   "category": "blankets",
+   "size": "single",
+   "type": null,
+   "qty": 4
+  },
+  {
+   "shelterId": "S2",
+   "requestId": "R-S2-1",
+   "lineNo": 2,
+   "warehouseId": "W2",
+   "category": "bedsheets",
+   "size": "double",
+   "type": null,
+   "qty": 3
+  },
+  {
+   "shelterId": "S3",
+   "requestId": "R-S3-1",
+   "lineNo": 1,
+   "warehouseId": "W1",
+   "category": "shirts",
+   "size": "adult_l",
+   "type": "T-shirt",
+   "qty": 6
+  },
+  {
+   "shelterId": "S3",
+   "requestId": "R-S3-1",
+   "lineNo": 1,
+   "warehouseId": "W3",
+   "category": "shirts",
+   "size": "adult_l",
+   "type": null,
+   "qty": 4
+  },
+  {
+   "shelterId": "S3",
+   "requestId": "R-S3-1",
+   "lineNo": 2,
+   "warehouseId": "W2",
+   "category": "sweaters",
+   "size": "adult_m",
+   "type": null,
+   "qty": 2
+  },
+  {
+   "shelterId": "S4",
+   "requestId": "R-S4-1",
+   "lineNo": 1,
+   "warehouseId": "W3",
+   "category": "blankets",
+   "size": "single",
+   "type": null,
+   "qty": 2
+  },
+  {
+   "shelterId": "S4",
+   "requestId": "R-S4-1",
+   "lineNo": 2,
+   "warehouseId": "W3",
+   "category": "shirts",
+   "size": "adult_l",
+   "type": null,
+   "qty": 4
+  },
+  {
+   "shelterId": "S5",
+   "requestId": "R-S5-1",
+   "lineNo": 2,
+   "warehouseId": "W1",
+   "category": "blankets",
+   "size": "single",
+   "type": null,
+   "qty": 2
+  }
+ ],
+ "stillOpen": {
+  "R-S1-1#2": 3,
+  "R-S4-1#1": 2,
+  "R-S5-1#1": 3,
+  "R-S6-1#1": 3
+ },
+ "boxes": [
+  {
+   "warehouseId": "W1",
+   "shelterId": "S1",
+   "weightKg": 2.4,
+   "lines": [
+    {
+     "requestId": "R-S1-1",
+     "lineNo": 1,
+     "category": "sweaters",
+     "size": "adult_m",
+     "type": "Woollen",
+     "qty": 4
+    }
+   ]
+  },
+  {
+   "warehouseId": "W1",
+   "shelterId": "S2",
+   "weightKg": 1.8,
+   "lines": [
+    {
+     "requestId": "R-S2-1",
+     "lineNo": 1,
+     "category": "blankets",
+     "size": "single",
+     "type": null,
+     "qty": 1
+    }
+   ]
+  },
+  {
+   "warehouseId": "W1",
+   "shelterId": "S3",
+   "weightKg": 1.5,
+   "lines": [
+    {
+     "requestId": "R-S3-1",
+     "lineNo": 1,
+     "category": "shirts",
+     "size": "adult_l",
+     "type": "T-shirt",
+     "qty": 6
+    }
+   ]
+  },
+  {
+   "warehouseId": "W1",
+   "shelterId": "S5",
+   "weightKg": 3.6,
+   "lines": [
+    {
+     "requestId": "R-S5-1",
+     "lineNo": 2,
+     "category": "blankets",
+     "size": "single",
+     "type": null,
+     "qty": 2
+    }
+   ]
+  },
+  {
+   "warehouseId": "W2",
+   "shelterId": "S2",
+   "weightKg": 9.9,
+   "lines": [
+    {
+     "requestId": "R-S2-1",
+     "lineNo": 1,
+     "category": "blankets",
+     "size": "single",
+     "type": null,
+     "qty": 4
+    },
+    {
+     "requestId": "R-S2-1",
+     "lineNo": 2,
+     "category": "bedsheets",
+     "size": "double",
+     "type": null,
+     "qty": 3
+    }
+   ]
+  },
+  {
+   "warehouseId": "W2",
+   "shelterId": "S3",
+   "weightKg": 1.2,
+   "lines": [
+    {
+     "requestId": "R-S3-1",
+     "lineNo": 2,
+     "category": "sweaters",
+     "size": "adult_m",
+     "type": null,
+     "qty": 2
+    }
+   ]
+  },
+  {
+   "warehouseId": "W3",
+   "shelterId": "S3",
+   "weightKg": 1.2,
+   "lines": [
+    {
+     "requestId": "R-S3-1",
+     "lineNo": 1,
+     "category": "shirts",
+     "size": "adult_l",
+     "type": null,
+     "qty": 4
+    }
+   ]
+  },
+  {
+   "warehouseId": "W3",
+   "shelterId": "S4",
+   "weightKg": 4.8,
+   "lines": [
+    {
+     "requestId": "R-S4-1",
+     "lineNo": 1,
+     "category": "blankets",
+     "size": "single",
+     "type": null,
+     "qty": 2
+    },
+    {
+     "requestId": "R-S4-1",
+     "lineNo": 2,
+     "category": "shirts",
+     "size": "adult_l",
+     "type": null,
+     "qty": 4
+    }
+   ]
+  }
+ ],
+ "unpacked": []
+}

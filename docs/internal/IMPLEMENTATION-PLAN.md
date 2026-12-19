@@ -18,7 +18,7 @@ Team: 2 to 4 people. Hackathon: 24 to 48 hours. Infrastructure as code: **AWS CD
 | Weather for cold snaps (FR-7.6) | **Open-Meteo** forecast API (free, no key), with an admin "simulate cold snap" trigger for the demo |
 | Graph work for islands (FR-7.0a) | **networkx** (pure Python, packed in a Lambda layer) |
 
-Also needed, though not yet named (to confirm):
+Also used (confirmed 2026-12-19):
 - **API Gateway** (HTTP API) in front of the Lambdas.
 - **Cognito** for the shared login, with a `custom:role` attribute the app client cannot write. Public signup is for volunteers only (FR-2.2): a pre-signup trigger rejects any other role, and a post-confirmation trigger writes `custom:role = volunteer` with admin credentials, so nobody can sign up as warehouse, shelter or admin (FR-2.3). The root admin email (FR-2.3) is a constant in the shared backend code: post-confirmation gives that verified email `custom:role = admin`, and the deactivate endpoint refuses it. Warehouse, shelter and admin accounts are created by an admin-only endpoint (FR-6.1, FR-6.7) with `AdminCreateUser`: it sets `custom:role` on the server, Cognito emails a temporary password, and the user sets their own at first login (FR-2.4a). The same call writes the Users row and the `phone#`/`email#` uniqueness items. The Cognito username is a generated UUID, with email as a sign-in alias. Login goes through a server-side `POST /login` Lambda (FR-2.4): it takes phone or email plus password, resolves a phone through the Users phone GSI on the server (Cognito allows phone sign-in only for verified phones, which is v2), and calls `AdminInitiateAuth` with the `ADMIN_USER_PASSWORD_AUTH` flow enabled on the app client. It returns tokens only, never the email, and the same error for every failure. An Admin-created user's first login gets Cognito's `NEW_PASSWORD_REQUIRED` challenge instead of tokens: `POST /login` returns only the challenge session, and `POST /login/new-password` (same Lambda, L3) sends the new password with `AdminRespondToAuthChallenge` and returns tokens. Cognito's built-in email verification code covers volunteer signup (FR-2.4a) with no extra service. The `phone#` and `email#` uniqueness items are written by the post-confirmation trigger, not at signup, so an unverified signup can't squat an email or phone. A daily job deletes Cognito users still unconfirmed after 24 h. For the hackathon, Cognito's default email sender is enough (limited to about 50 emails a day). Before real use, switch Cognito to send through **SES** (one setting), after requesting SES production access, because SES starts in a sandbox that only sends to verified addresses.
 - **SNS** for push (Android through FCM). Push reaches the Capacitor app, which all roles install (FR-9.4); device tokens and SNS endpoint ARNs are stored on the Users row. The plain web app stays as a fallback that polls the Notifications table every 30 s. SMS to Indian numbers needs DLT sender and template registration (TRAI rules), which can take longer than the hackathon, so v1 is push and in-app only, and SMS waits for DLT approval.
@@ -107,7 +107,7 @@ Each queue has a dead-letter queue, and messages land there after 3 failed attem
 ### 2.5 Configuration
 
 Everything tunable lives in **SSM Parameter Store** under `/warmlink/<env>/`, with defaults set in the CDK app. Lambdas read it at cold start and cache it for 5 minutes, so a change needs no redeploy. The configurable values are:
-- the Bedrock model ID and region,
+- the Bedrock region and model IDs: `bedrock/region` (ap-south-1), `bedrock/agent1_model` (Claude Sonnet 5.5) and `bedrock/helper_model` (Claude Haiku 5.5, for the request reader and the weight estimator); see Requirements Q9,
 - the priority weights (3, 1, 2), the days-waiting cap (7) and the cost factor (3),
 - the island size limit (40),
 - the radius bands, per-round weight tolerances (3%, 10%, 15%, 20%) and distance tolerances (10%, 10%, 15%, 15%; FR-8.2a), ping window (15 min), per-round ping cap (10) and quiet hours,
@@ -178,7 +178,7 @@ There are two versions: v1 is the hackathon build, with nothing cut, and v2 is e
 
 ## 6. Open
 
-- Which Bedrock model and region to use: decided later on cost. These are configuration values (2.5).
+None. The Bedrock models and region are decided (Requirements Q9).
 
 ## 7. Tests
 
