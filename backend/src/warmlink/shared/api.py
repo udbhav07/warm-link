@@ -94,10 +94,6 @@ class PatchMeRequest(Contract):
     place: PlaceProfile | None = None
 
 
-class AvailabilityRequest(Contract):
-    available: bool
-
-
 class DeviceRequest(Contract):
     token: str = Field(min_length=10, max_length=4096)
     platform: Literal["android", "ios"]

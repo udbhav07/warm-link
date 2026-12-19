@@ -12,7 +12,7 @@ from botocore.exceptions import ClientError
 from boto3.dynamodb.conditions import Key
 
 from warmlink.accounts.identity import create_user, load_user, save_profile
-from warmlink.shared import api, db
+from warmlink.shared import api, db, push
 from warmlink.shared.config import ROOT_ADMIN_EMAIL
 from warmlink.shared.enums import Role, UserStatus
 from warmlink.shared.http import ApiError, api_handler, caller, parse, respond
@@ -157,6 +157,9 @@ def handler(event: dict) -> dict:
         return respond(200, me_view(caller(event)))
     if route == "PATCH /me":
         return respond(200, me_view(patch_me(caller(event), parse(event, api.PatchMeRequest))))
+    if route == "POST /me/device":
+        push.register(caller(event).user_id, parse(event, api.DeviceRequest).token)
+        return respond(204, None)
     if route == "PATCH /me/availability":
         return respond(200, me_view(set_availability(caller(event, Role.VOLUNTEER), parse(event, api.AvailabilityRequest))))
     caller(event, Role.ADMIN)
