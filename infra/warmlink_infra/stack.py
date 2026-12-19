@@ -26,6 +26,8 @@ from warmlink_infra.bundle import lambda_asset
 # Origins the app is served from: Vite dev server, and the Capacitor Android WebView (iOS would need capacitor://,
 # which API Gateway rejects; add an https scheme there if iOS ever ships).
 APP_ORIGINS = ["http://localhost:5173", "https://localhost"]
+# shortcut: the SNS platform application holds the Firebase key, so it was made by hand, not in this stack.
+PUSH_APP = "warmlink-android"
 
 S = ddb.AttributeType.STRING
 N = ddb.AttributeType.NUMBER
@@ -162,6 +164,11 @@ class WarmLinkStack(Stack):
             "cognito-idp:AdminDisableUser",
             "cognito-idp:AdminUserGlobalSignOut",
         )
+        push_app = self.format_arn(service="sns", resource="app", resource_name=f"GCM/{PUSH_APP}")
+        accounts.add_environment("PUSH_APP_ARN", push_app)
+        accounts.add_to_role_policy(iam.PolicyStatement(actions=["sns:CreatePlatformEndpoint"], resources=[push_app]))
+        accounts.add_to_role_policy(iam.PolicyStatement(actions=["sns:SetEndpointAttributes"], resources=[
+            self.format_arn(service="sns", resource="endpoint", resource_name=f"GCM/{PUSH_APP}/*")]))
 
         api = apigw.HttpApi(
             self,
@@ -187,6 +194,7 @@ class WarmLinkStack(Stack):
         for path, methods in {
             "/me": [apigw.HttpMethod.GET, apigw.HttpMethod.PATCH],
             "/me/availability": [apigw.HttpMethod.PATCH],
+            "/me/device": [apigw.HttpMethod.POST],
             "/admin/users": [apigw.HttpMethod.GET, apigw.HttpMethod.POST],
             "/admin/users/{id}/deactivate": [apigw.HttpMethod.POST],
         }.items():
@@ -343,12 +351,20 @@ class WarmLinkStack(Stack):
             t[name_].grant_read_write_data(agent3)
         for fn in (agent2, agent3):
             self._can_set_timers(fn)
+        for fn in (agent2, agent3, processor):
+            self._can_push(fn)
         scheduler.Schedule(
             self, "StuckRoundSweep", schedule_name=f"warmlink-{env_name}-stuck-round-sweep",
             description="Agent-3 closes rounds whose timer never fired",
             schedule=scheduler.ScheduleExpression.rate(Duration.minutes(30)),
             target=targets.LambdaInvoke(agent3, input=scheduler.ScheduleTargetInput.from_object({"sweep": True}), retry_attempts=2),
         )
+
+    def _can_push(self, fn: lambda_.Function) -> None:
+        """Notices also go to the phone app (shared/push.py): publish to its SNS endpoints, forget dead ones."""
+        fn.add_to_role_policy(iam.PolicyStatement(actions=["sns:Publish"], resources=[
+            self.format_arn(service="sns", resource="endpoint", resource_name=f"GCM/{PUSH_APP}/*")]))
+        self.tables["Users"].grant(fn, "dynamodb:GetItem", "dynamodb:UpdateItem")
 
     def _can_set_timers(self, fn: lambda_.Function) -> None:
         for k, v in self._timer_env.items():
@@ -379,6 +395,8 @@ class WarmLinkStack(Stack):
         sweeper = self._function("DeadlineSweeper", "warmlink.delivery.sweeper.handler", env_name, removal, timeout=Duration.minutes(5))
         for name in ("Orders", "Bundles", "Requests", "Notifications", "AuditLog"):
             t[name].grant_read_write_data(sweeper)
+        for f in (fn, sweeper):
+            self._can_push(f)
         for sid, minute, hour in (("Half", "0,30", "*"), ("BeforeRuns", "50", "4,16")):
             scheduler.Schedule(
                 self, f"DeadlineSweep{sid}", schedule_name=f"warmlink-{env_name}-deadline-sweep-{sid.lower()}",
