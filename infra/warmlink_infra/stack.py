@@ -241,7 +241,8 @@ class WarmLinkStack(Stack):
 
     def _admin(self, env_name: str, removal: RemovalPolicy) -> None:
         """HLD L8: the Admin views (FR-6.2, FR-6.3, FR-6.5), cancelling a delivery and marking goods lost (FR-6.5)."""
-        admin = self._function("Admin", "warmlink.admin.handler.handler", env_name, removal)
+        admin = self._function("Admin", "warmlink.admin.handler.handler", env_name, removal,
+                               timeout=Duration.seconds(29))  # simulate waits for the allocation start; under the API limit
         self.tables["Users"].grant_read_data(admin)
         self.tables["AgentRuns"].grant_read_data(admin)
         self.tables["Config"].grant_read_write_data(admin)  # weather status, simulated cold snaps
