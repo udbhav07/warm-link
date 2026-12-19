@@ -116,8 +116,9 @@ def test_a_transaction_conflict_is_retried_not_treated_as_finished(queues, monke
     calls = {"n": 0}
 
     def flaky(**kw):
-        calls["n"] += 1
-        if calls["n"] == 9:  # 8 order saves, then the count-down
+        counting_down = any(op["Update"]["Key"].get("instance") == "run" for op in kw["TransactItems"] if "Update" in op)
+        if counting_down and not calls["n"]:
+            calls["n"] += 1
             raise conflict
         return real(**kw)
 
@@ -163,8 +164,6 @@ def test_a_poison_message_fails_its_instance_on_the_last_receive(queues, monkeyp
 
 
 def test_a_fanout_failure_fails_unsent_instances_and_the_run_still_finishes(queues, monkeypatch):
-    sqs_ok = runs._sqs()
-
     class Flaky:
         def send_message(self, **kw):
             raise RuntimeError("sqs down")
@@ -175,7 +174,6 @@ def test_a_fanout_failure_fails_unsent_instances_and_the_run_still_finishes(queu
     run = runs._get_run(result["runId"], "run")
     assert run.status == RunStatus.FAILED and run.running == 0
     assert not db.table("Config").get_item(Key={"pk": runs.LOCK_KEY}).get("Item")
-    del sqs_ok
 
 
 def test_a_throttled_save_is_retried_not_skipped(queues, monkeypatch):
@@ -195,3 +193,69 @@ def test_a_throttled_save_is_retried_not_skipped(queues, monkeypatch):
     monkeypatch.setattr(client, "transact_write_items", real)
     assert runs.run_instance(msg["runId"], msg["instance"]) == RunStatus.COMMITTED  # nothing skipped
     assert commit.TRANSIENT >= {"ThrottlingError", "TransactionConflict"}
+
+
+def test_a_partial_fanout_still_finishes_and_hands_over(queues, monkeypatch):
+    """Two instances; the first message is sent, the second fails. The sent one finishes, the run hands over."""
+    real_batch, real_sqs = runs.batch, runs._sqs()
+    monkeypatch.setattr(runs, "batch", lambda islands, n: real_batch(islands, n) * 2)  # same island twice
+    sent = {"n": 0}
+
+    class OneThenDown:
+        def send_message(self, **kw):
+            sent["n"] += 1
+            if sent["n"] > 1:
+                raise RuntimeError("sqs down")
+            return real_sqs.send_message(**kw)
+
+    monkeypatch.setattr(runs, "_sqs", lambda: OneThenDown())
+    result = runs.start(RunTrigger.SCHEDULED, NOW)
+    assert result["instances"] == 1
+    monkeypatch.setattr(runs, "_sqs", lambda: real_sqs)
+    [msg] = queues("allocation")
+    assert runs.run_instance(msg["runId"], msg["instance"]) == RunStatus.COMMITTED
+    run = runs._get_run(result["runId"], "run")
+    assert run.status == RunStatus.PARTIAL and run.running == 0  # one instance failed to start
+    assert queues("round1") == [{"runId": result["runId"]}]
+
+
+def test_a_poisoned_committing_instance_ends_partial_and_still_hands_over(queues, monkeypatch):
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    real_save, calls = runs.save, {"n": 0}
+
+    def save_then_break(order):
+        calls["n"] += 1
+        if calls["n"] > 2:
+            raise ValueError("bad item")
+        return real_save(order)
+
+    monkeypatch.setattr(runs, "save", save_then_break)
+    record = {"messageId": "m", "body": json.dumps(msg), "attributes": {"ApproximateReceiveCount": "3"}}
+    assert runs.instance_handler({"Records": [record]}, None) == {"batchItemFailures": []}
+    assert runs._get_run(msg["runId"], msg["instance"]).status == RunStatus.PARTIAL
+    assert runs._get_run(msg["runId"], "run").status == RunStatus.PARTIAL
+    assert queues("round1") == [{"runId": msg["runId"]}]  # the 2 saved orders still reach Agent-2
+
+
+def test_last_receive_finishes_a_run_left_at_zero(queues, monkeypatch):
+    runs.start(RunTrigger.SCHEDULED, NOW)
+    [msg] = queues("allocation")
+    real = runs._finish_run
+    monkeypatch.setattr(runs, "_finish_run", lambda run_id: (_ for _ in ()).throw(RuntimeError("sqs down")))
+    record = lambda n: {"messageId": "m", "body": json.dumps(msg), "attributes": {"ApproximateReceiveCount": str(n)}}
+    assert runs.instance_handler({"Records": [record(1)]}, None)["batchItemFailures"]  # counted down, then crashed
+    monkeypatch.setattr(runs, "_finish_run", real)
+    assert runs.instance_handler({"Records": [record(3)]}, None) == {"batchItemFailures": []}
+    assert runs._get_run(msg["runId"], "run").status == RunStatus.COMMITTED
+
+
+def test_taking_over_an_expired_lock_reaps_the_stuck_run(queues):
+    from datetime import timedelta
+
+    stuck = runs.start(RunTrigger.SCHEDULED, NOW)  # its message is never processed (say, timed out 3 times)
+    queues("allocation")
+    later = runs.start(RunTrigger.SCHEDULED, NOW + timedelta(hours=3))
+    assert later["status"] == "started"
+    old = runs._get_run(stuck["runId"], "run")
+    assert old.status == RunStatus.FAILED and old.running == 0

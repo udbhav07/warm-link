@@ -8,6 +8,7 @@
 import json
 import logging
 import os
+import time
 from datetime import UTC, datetime, timedelta
 
 import boto3
@@ -57,11 +58,14 @@ def _get_run(run_id: str, instance: str) -> AgentRun | None:
 def take_lock(run_id: str, now: datetime) -> str | None:
     """None when taken; otherwise the runId that holds it. An expired lock (a crashed run) can be taken over."""
     try:
-        db.table("Config").put_item(
+        old = db.table("Config").put_item(
             Item={"pk": LOCK_KEY, "runId": run_id, "expiresAt": (now + LOCK_TTL).isoformat()},
             ConditionExpression="attribute_not_exists(pk) OR expiresAt < :now",
             ExpressionAttributeValues={":now": now.isoformat()},
-        )
+            ReturnValues="ALL_OLD",
+        ).get("Attributes")
+        if old:
+            reap(old["runId"])  # the lock expired: whatever that run left unfinished is ended now
         return None
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
@@ -134,7 +138,7 @@ def start(trigger: RunTrigger, now: datetime | None = None) -> dict:
             # releases the lock and hands over (or ends failed if nothing was sent).
             log.exception(json.dumps({"event": "fanout_failed", "runId": run_id, "instance": instance}))
             for m in range(n, len(bins) + 1):
-                _finish(_get_run(run_id, f"instance#{m}"), RunStatus.FAILED, [], error="allocation message could not be sent")
+                _finish_safely(_get_run(run_id, f"instance#{m}"), RunStatus.FAILED, "allocation message could not be sent")
             return {"runId": run_id, "status": "started", "instances": n - 1}
     log.info(json.dumps({"event": "run_started", "runId": run_id, "instances": len(bins), "leftOut": plan.left_out, "cutPairs": plan.cut_pairs}))
     return {"runId": run_id, "status": "started", "instances": len(bins)}
@@ -238,6 +242,48 @@ def _finish_run(run_id: str) -> None:
     log.info(json.dumps({"event": "run_finished", "runId": run_id, "status": final}))
 
 
+# ---------------------------------------------------------------- give-up paths and the backstop
+
+
+def _give_up_status(row: AgentRun) -> RunStatus:
+    """An instance that had started saving its plan may have written orders, so the run must still hand over."""
+    return RunStatus.PARTIAL if row.status == RunStatus.COMMITTING else RunStatus.FAILED
+
+
+def _finish_safely(row: AgentRun | None, status: RunStatus, error: str, tries: int = 3) -> None:
+    """For give-up paths: a sibling's count-down can conflict, so retry briefly, and never raise."""
+    for attempt in range(tries):
+        try:
+            if row is not None:
+                _finish(row, status, [], error=error)
+            return
+        except Exception:
+            log.exception(json.dumps({"event": "finish_retry", "runId": getattr(row, "run_id", None), "attempt": attempt}))
+            time.sleep(0.2 * (attempt + 1))
+
+
+def _finish_run_safely(run_id: str) -> None:
+    try:
+        _finish_run_if_done(run_id)
+    except Exception:
+        log.exception(json.dumps({"event": "finish_run_failed", "runId": run_id}))
+
+
+def reap(run_id: str) -> None:
+    """Backstop when a run's lock expired (a Lambda timeout or out-of-memory on the last receive, or a give-up path
+    that itself failed): end its unfinished instances and finish the run, so no run row stays "running"."""
+    try:
+        items = db.table("AgentRuns").query(KeyConditionExpression="runId = :r", ExpressionAttributeValues={":r": run_id}, ConsistentRead=True)["Items"]
+        for item in items:
+            if item["instance"] != RUN and item["status"] not in DONE:
+                row = AgentRun.model_validate(db.from_ddb(item))
+                _finish_safely(row, _give_up_status(row), "lock expired before this instance finished")
+        _finish_run_if_done(run_id)
+        log.info(json.dumps({"event": "run_reaped", "runId": run_id}))
+    except Exception:
+        log.exception(json.dumps({"event": "reap_failed", "runId": run_id}))  # never blocks the new run
+
+
 # ---------------------------------------------------------------- Lambda entry points
 
 
@@ -259,7 +305,9 @@ def instance_handler(event, _context):
                 # Last try before the dead-letter queue: end the instance as failed so the run still finishes.
                 row = _get_run(body["runId"], body["instance"])
                 if row is not None and row.status not in DONE:
-                    _finish(row, RunStatus.FAILED, [], error=f"{type(e).__name__}: {e}"[:1000])
-                continue
+                    _finish_safely(row, _give_up_status(row), f"{type(e).__name__}: {e}"[:1000])
+                else:
+                    _finish_run_safely(body["runId"])
+                continue  # if this still failed, the next run's lock takeover reaps the run (reap)
             failures.append({"itemIdentifier": record["messageId"]})
     return {"batchItemFailures": failures}
