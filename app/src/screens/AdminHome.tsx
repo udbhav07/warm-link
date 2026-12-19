@@ -1,0 +1,106 @@
+// Admin: create Warehouse, Shelter and Admin accounts (FR-6.1, FR-6.7), list users (FR-6.2), deactivate (FR-6.6).
+import { useCallback, useEffect, useState } from 'react'
+import { api, ApiError, toE164, type AdminUser } from '../api'
+import { Field, Form } from '../ui'
+
+type NewRole = 'warehouse' | 'shelter' | 'admin'
+
+export function AdminHome() {
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [error, setError] = useState('')
+  const load = useCallback(() => {
+    api.listUsers().then((r) => setUsers(r.users), (e: ApiError) => setError(e.message))
+  }, [])
+  useEffect(load, [load])
+
+  return (
+    <>
+      <CreateAccount onCreated={load} />
+      <section className="card">
+        <h1>Users</h1>
+        {error && <p className="error">{error}</p>}
+        <ul className="list">
+          {users.map((u) => (
+            <li key={u.userId}>
+              <div>
+                <strong>{u.place?.orgName ?? u.name}</strong> <span className="tag">{u.role}</span>
+                {u.status === 'deactivated' && <span className="tag off">deactivated</span>}
+                <div className="hint">
+                  {u.phone} · {u.email}
+                </div>
+              </div>
+              {u.status === 'active' && u.role !== 'admin' && (
+                <button className="secondary" onClick={() => api.deactivate(u.userId).then(load, (e: ApiError) => setError(e.message))}>
+                  Deactivate
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  )
+}
+
+function CreateAccount(props: { onCreated: () => void }) {
+  const blank = { name: '', phone: '', email: '', state: 'Telangana', district: '', orgName: '', address: '', lat: '', lng: '', peopleHoused: '' }
+  const [role, setRole] = useState<NewRole>('shelter')
+  const [f, setF] = useState(blank)
+  const [done, setDone] = useState('')
+  const set = (k: keyof typeof blank) => (v: string) => setF({ ...f, [k]: v })
+  const isPlace = role !== 'admin'
+
+  return (
+    <Form
+      title="Create an account"
+      submit="Create and send invite"
+      onSubmit={async () => {
+        const body: Record<string, unknown> = { role, name: f.name, phone: toE164(f.phone), email: f.email.trim() }
+        if (isPlace) {
+          body.state = f.state
+          body.district = f.district
+          body.place = {
+            orgName: f.orgName,
+            address: f.address,
+            point: { lat: Number(f.lat), lng: Number(f.lng) },
+            ...(role === 'shelter' && f.peopleHoused ? { peopleHoused: Number(f.peopleHoused) } : {}),
+          }
+        }
+        await api.createAccount(body)
+        setDone(`Invite sent to ${f.email}. They set their own password at first login.`)
+        setF(blank)
+        props.onCreated()
+      }}
+    >
+      <label className="field">
+        <span>Role</span>
+        <select value={role} onChange={(e) => setRole(e.target.value as NewRole)}>
+          <option value="shelter">Shelter</option>
+          <option value="warehouse">Warehouse</option>
+          <option value="admin">Admin</option>
+        </select>
+      </label>
+      {isPlace && <Field label={role === 'shelter' ? 'Shelter name' : 'Warehouse name'} value={f.orgName} onChange={set('orgName')} />}
+      <Field label={isPlace ? 'Manager name' : 'Name'} value={f.name} onChange={set('name')} />
+      <Field label="Phone (10 digits)" value={f.phone} onChange={set('phone')} type="tel" inputMode="tel" />
+      <Field label="Email" value={f.email} onChange={set('email')} type="email" inputMode="email" />
+      {isPlace && (
+        <>
+          <Field label="Address" value={f.address} onChange={set('address')} />
+          <div className="row">
+            <Field label="Latitude" value={f.lat} onChange={set('lat')} inputMode="decimal" />
+            <Field label="Longitude" value={f.lng} onChange={set('lng')} inputMode="decimal" />
+          </div>
+          <div className="row">
+            <Field label="State" value={f.state} onChange={set('state')} />
+            <Field label="District" value={f.district} onChange={set('district')} />
+          </div>
+          {role === 'shelter' && (
+            <Field label="People housed" value={f.peopleHoused} onChange={set('peopleHoused')} inputMode="numeric" required={false} />
+          )}
+        </>
+      )}
+      {done && <p className="ok">{done}</p>}
+    </Form>
+  )
+}

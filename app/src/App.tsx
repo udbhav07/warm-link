@@ -1,122 +1,84 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+// App shell: login or signup, then a home screen chosen by the account's role (FR-2.2).
+import { useCallback, useEffect, useState } from 'react'
+import { api, ApiError, hasSession, signOut, type Me } from './api'
+import { AdminHome } from './screens/AdminHome'
+import { Login, Signup } from './screens/Auth'
+import { VolunteerProfileForm } from './screens/VolunteerProfileForm'
 
-function App() {
-  const [count, setCount] = useState(0)
+type View = { kind: 'loading' } | { kind: 'login' } | { kind: 'signup' } | { kind: 'home'; me: Me } | { kind: 'error'; message: string }
+
+export default function App() {
+  const [view, setView] = useState<View>(hasSession() ? { kind: 'loading' } : { kind: 'login' })
+
+  const fetchMe = useCallback(() => {
+    api.me().then(
+      (me) => setView({ kind: 'home', me }),
+      (e: ApiError) => (e.status === 401 ? (signOut(), setView({ kind: 'login' })) : setView({ kind: 'error', message: e.message })),
+    )
+  }, [])
+  const loadMe = () => {
+    setView({ kind: 'loading' })
+    fetchMe()
+  }
+  useEffect(() => {
+    if (hasSession()) fetchMe()
+  }, [fetchMe])
+
+  const logout = () => {
+    signOut()
+    setView({ kind: 'login' })
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <main>
+      {view.kind === 'loading' && <p className="center">Loading…</p>}
+      {view.kind === 'login' && <Login onDone={loadMe} onSignup={() => setView({ kind: 'signup' })} />}
+      {view.kind === 'signup' && <Signup onDone={loadMe} onLogin={() => setView({ kind: 'login' })} />}
+      {view.kind === 'error' && (
+        <div className="card">
+          <p className="error">{view.message}</p>
+          <button onClick={loadMe}>Try again</button>
+          <button className="secondary" onClick={logout}>
+            Log out
+          </button>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      )}
+      {view.kind === 'home' && (
+        <>
+          <header className="top">
+            <span>
+              {view.me.place?.orgName ?? view.me.name} <span className="tag">{view.me.role}</span>
+            </span>
+            <button className="link" onClick={logout}>
+              Log out
+            </button>
+          </header>
+          <Home me={view.me} onChange={(me) => setView({ kind: 'home', me })} />
+        </>
+      )}
+    </main>
   )
 }
 
-export default App
+function Home(props: { me: Me; onChange: (me: Me) => void }) {
+  const { me } = props
+  switch (me.role) {
+    case 'admin':
+      return <AdminHome />
+    case 'volunteer':
+      // New volunteers finish their §3.1 fields before anything else.
+      return <VolunteerProfileForm me={me} onSaved={props.onChange} />
+    case 'warehouse':
+      return <Placeholder text="Bundles and packing come next (build step 2)." />
+    case 'shelter':
+      return <Placeholder text="Requests come next (build step 2)." />
+  }
+}
+
+function Placeholder(props: { text: string }) {
+  return (
+    <div className="card">
+      <p>{props.text}</p>
+    </div>
+  )
+}
