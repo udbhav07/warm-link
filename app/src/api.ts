@@ -237,8 +237,12 @@ export const api = {
   startTrip: (orderIds: string[]) => call<{ orders: VolunteerOrder[] }>('POST', '/trips', { orderIds }),
   postLocation: (point: Point, accuracyM: number) =>
     call<null>('POST', '/location', { point, accuracyM, ts: new Date().toISOString() }),
-  step: (orderId: string, step: VolunteerStep, imHere = false) =>
-    call<VolunteerOrder>('POST', `/orders/${encodeURIComponent(orderId)}/${step}`, step.startsWith('reached') ? { imHere } : undefined),
+  step: (orderId: string, step: VolunteerStep, imHere = false, fix?: { point: Point; accuracy: number }) =>
+    call<VolunteerOrder>(
+      'POST',
+      `/orders/${encodeURIComponent(orderId)}/${step}`,
+      step.startsWith('reached') ? { imHere, ...(fix && !imHere ? { point: fix.point, accuracyM: fix.accuracy } : {}) } : undefined,
+    ),
   submitCode: (orderId: string, code: string) => call<VolunteerOrder>('POST', `/orders/${encodeURIComponent(orderId)}/otp`, { code }),
   cancelOrder: (orderId: string, reason: string) => call<null>('POST', `/orders/${encodeURIComponent(orderId)}/cancel`, { reason }),
 

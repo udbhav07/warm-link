@@ -108,7 +108,10 @@ function useTracking(): { here: Fix | null; problem: string } {
           api.postLocation(point, pos.coords.accuracy).catch(() => undefined) // next fix retries
         }
       },
-      () => setProblem('We can’t see your location. Use I’m here at each stop.'),
+      () => {
+        setHere(null) // an old fix must not pass as current
+        setProblem('We can’t see your location. Use I’m here at each stop.')
+      },
       { enableHighAccuracy: true, maximumAge: 10_000 },
     )
     return () => navigator.geolocation.clearWatch(id)
@@ -175,9 +178,8 @@ function StopActions(props: { stop: Stop; here: Fix | null; onChange: () => void
     setBusy(true)
     setError('')
     try {
-      // The server checks the last position it stored: send the arrival fix now, not up to 15 s later.
-      if (step.startsWith('reached') && !imHere && props.here) await api.postLocation(props.here.point, props.here.accuracy)
-      for (const o of stop.orders) if (o.status === from) await api.step(o.orderId, step, imHere)
+      // The tap carries the current fix, so the check doesn't depend on what the tracker last kept.
+      for (const o of stop.orders) if (o.status === from) await api.step(o.orderId, step, imHere, props.here ?? undefined)
       props.onChange()
     } catch (e) {
       setError((e as ApiError).message)
