@@ -4,7 +4,6 @@ import json
 
 import boto3
 import pytest
-from moto import mock_aws
 
 from warmlink.accounts import login, profile, triggers
 from warmlink.shared import db
@@ -22,38 +21,19 @@ PROFILE = {
 
 
 @pytest.fixture
-def aws(monkeypatch):
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "ap-south-1")
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    monkeypatch.setenv("TABLE_PREFIX", "warmlink-test-")
-    with mock_aws():
-        db._resource.cache_clear()
-        login._cognito = profile._cognito = None
-        boto3.client("dynamodb").create_table(
-            TableName="warmlink-test-Users",
-            KeySchema=[{"AttributeName": "userId", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": n, "AttributeType": "S"} for n in ("userId", "role", "district")],
-            GlobalSecondaryIndexes=[
-                {
-                    "IndexName": "byRoleDistrict",
-                    "KeySchema": [{"AttributeName": "role", "KeyType": "HASH"}, {"AttributeName": "district", "KeyType": "RANGE"}],
-                    "Projection": {"ProjectionType": "ALL"},
-                }
-            ],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        idp = boto3.client("cognito-idp")
-        pool = idp.create_user_pool(
-            PoolName="test",
-            UsernameAttributes=["email"],
-            Policies={"PasswordPolicy": {"MinimumLength": 8, "RequireUppercase": True, "RequireLowercase": True, "RequireNumbers": True, "RequireSymbols": False}},
-            Schema=[{"Name": "role", "AttributeDataType": "String", "Mutable": True}],
-        )["UserPool"]["Id"]
-        client = idp.create_user_pool_client(UserPoolId=pool, ClientName="app", ExplicitAuthFlows=["ADMIN_USER_PASSWORD_AUTH"])
-        monkeypatch.setenv("USER_POOL_ID", pool)
-        monkeypatch.setenv("CLIENT_ID", client["UserPoolClient"]["ClientId"])
-        yield idp
+def aws(ddb, monkeypatch):
+    login._cognito = profile._cognito = None
+    idp = boto3.client("cognito-idp")
+    pool = idp.create_user_pool(
+        PoolName="test",
+        UsernameAttributes=["email"],
+        Policies={"PasswordPolicy": {"MinimumLength": 8, "RequireUppercase": True, "RequireLowercase": True, "RequireNumbers": True, "RequireSymbols": False}},
+        Schema=[{"Name": "role", "AttributeDataType": "String", "Mutable": True}],
+    )["UserPool"]["Id"]
+    client = idp.create_user_pool_client(UserPoolId=pool, ClientName="app", ExplicitAuthFlows=["ADMIN_USER_PASSWORD_AUTH"])
+    monkeypatch.setenv("USER_POOL_ID", pool)
+    monkeypatch.setenv("CLIENT_ID", client["UserPoolClient"]["ClientId"])
+    yield idp
 
 
 def signup(idp, email: str, phone: str) -> dict:

@@ -15,6 +15,7 @@ from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
 from warmlink.shared.config import DEFAULTS, param_path
+from warmlink.shared.tables import TABLES
 from warmlink_infra.bundle import lambda_asset
 
 # Origins the app is served from: Vite dev server, and the Capacitor Android WebView (iOS would need capacitor://,
@@ -51,27 +52,7 @@ class WarmLinkStack(Stack):
             )
 
         self.tables = {
-            # Users also holds the phone#/email# uniqueness rows (userId = "phone#+91...").
-            "Users": table("Users", "userId", gsis=[gsi("byPhone", "phone"), gsi("byEmail", "email"), gsi("byRoleDistrict", "role", "district")]),
-            "Bundles": table("Bundles", "warehouseId", "bundleId", gsis=[gsi("byBundleId", "bundleId")]),
-            "Requests": table("Requests", "shelterId", "requestId"),
-            "Orders": table(
-                "Orders",
-                "orderId",
-                gsis=[
-                    gsi("byWarehouseStatus", "warehouseId", "status"),
-                    gsi("byShelterStatus", "shelterId", "status"),
-                    gsi("byVolunteerStatus", "volunteerId", "status"),
-                    gsi("byStatusDeadline", "status", "deadline"),
-                ],
-            ),
-            "Pings": table("Pings", "orderId", "volunteerId", gsis=[gsi("byVolunteer", "volunteerId", "sentAt")], ttl="expiresAtEpoch"),
-            # The run row has instance = "run", so byStarted lists runs newest first for the admin view.
-            "AgentRuns": table("AgentRuns", "runId", "instance", gsis=[gsi("byStarted", "instance", "startedAt")]),
-            "Notifications": table("Notifications", "userId", "ts", ttl="expiresAtEpoch"),
-            "TripCounters": table("TripCounters", "volunteerId", "date", ttl="expiresAtEpoch"),
-            "AuditLog": table("AuditLog", "entityId", "ts"),
-            "Config": table("Config", "pk"),
+            t.name: table(t.name, t.pk, t.sk, gsis=[gsi(i.name, i.pk, i.sk) for i in t.indexes], ttl=t.ttl) for t in TABLES
         }
 
         for k, value in DEFAULTS.items():
