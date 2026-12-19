@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, toE164, type AdminUser } from '../api'
 import { Field, Form } from '../ui'
+import { Flags, Orders, Runs } from './AdminViews'
 
 type NewRole = 'warehouse' | 'shelter' | 'admin'
 
@@ -34,6 +35,25 @@ function RunNow() {
 }
 
 export function AdminHome() {
+  const [tab, setTab] = useState<'users' | 'runs' | 'orders' | 'flags'>('users')
+  return (
+    <>
+      <nav className="row tabs">
+        {(['users', 'runs', 'orders', 'flags'] as const).map((t) => (
+          <button key={t} type="button" className={tab === t ? '' : 'secondary'} onClick={() => setTab(t)}>
+            {{ users: 'Users', runs: 'Runs', orders: 'Orders', flags: 'Flags' }[t]}
+          </button>
+        ))}
+      </nav>
+      {tab === 'users' && <Users />}
+      {tab === 'runs' && <Runs />}
+      {tab === 'orders' && <Orders />}
+      {tab === 'flags' && <Flags />}
+    </>
+  )
+}
+
+function Users() {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [error, setError] = useState('')
   const load = useCallback(() => {

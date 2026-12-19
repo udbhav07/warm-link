@@ -119,6 +119,35 @@ export type PlaceOrder = {
   gpsUnverified: boolean
   createdAt: string
 }
+export type AdminOrder = {
+  orderId: string
+  runId: string
+  status: OrderStatus
+  warehouse: string
+  shelter: string
+  volunteer?: string
+  weightKg: number
+  bundles: BundleQty[]
+  reason: string
+  round?: number
+  deadline?: string
+  unassignedReason?: string
+  gpsUnverified: boolean
+  otpAttempts: number
+  createdAt: string
+}
+export type AdminRun = {
+  runId: string
+  trigger: string
+  status: string
+  startedAt: string
+  finishedAt?: string
+  error?: string
+  instances: number
+  leftOut: string[]
+  orderCount: number
+}
+export type AdminFlag = { kind: string; entityId: string; place: string; note: string }
 export type Position = { point: Point; ts: string }
 export type VolunteerStep = 'reached-warehouse' | 'goods-received' | 'reached-shelter' | 'goods-delivered'
 export type BundleInput = SizeChoice & { type?: string; count: number }
@@ -217,6 +246,10 @@ export const api = {
   patchMe: (changes: Partial<Pick<Me, 'name' | 'phone' | 'volunteer' | 'place'>>) => call<Me>('PATCH', '/me', changes),
   listUsers: (role?: Role) => call<{ users: AdminUser[] }>('GET', '/admin/users' + (role ? `?role=${role}` : '')),
   createAccount: (body: object) => call<AdminUser>('POST', '/admin/users', body),
+  adminOrders: (status?: string) => call<{ orders: AdminOrder[] }>('GET', '/admin/orders' + (status ? `?status=${status}` : '')),
+  adminRuns: () => call<{ runs: AdminRun[] }>('GET', '/admin/runs'),
+  adminRun: (runId: string) => call<AdminRun & { orders: AdminOrder[] }>('GET', `/admin/runs/${encodeURIComponent(runId)}`),
+  adminFlags: () => call<{ flags: AdminFlag[] }>('GET', '/admin/flags'),
   runAllocation: () => call<{ started: boolean }>('POST', '/admin/agents/agent1/run'),
   deactivate: (id: string) => call<AdminUser>('POST', `/admin/users/${encodeURIComponent(id)}/deactivate`),
 
